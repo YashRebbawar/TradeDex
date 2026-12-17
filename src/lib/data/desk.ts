@@ -159,6 +159,7 @@ export async function insertPlan(p: Omit<PlanRow, "id" | "createdAt">): Promise<
       target_r: p.targetR,
       flat_by: p.flatBy,
       status: p.status,
+      replay: p.replay,
     })
     .select("id")
     .single();
@@ -195,6 +196,7 @@ export async function listPlans(date: string): Promise<PlanRow[]> {
     targetR: num(r.target_r),
     flatBy: String(r.flat_by).slice(0, 5),
     status: String(r.status),
+    replay: (r.replay as PlanRow["replay"]) ?? null,
     createdAt: String(r.created_at),
   }));
 }

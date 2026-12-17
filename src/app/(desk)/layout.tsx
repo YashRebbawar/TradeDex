@@ -16,6 +16,8 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
           </div>
         )}
         <div className="flex justify-end gap-4 px-4 pt-3 text-xs text-muted md:hidden">
+          <Link href="/watchlist">Watchlist</Link>
+          <Link href="/review">Review</Link>
           <Link href="/alerts">Alerts</Link>
           <Link href="/settings">Settings</Link>
         </div>

@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import Link from "next/link";
-import type { OrderTicket } from "@/lib/types";
+import type { OrderTicket, PlanRow } from "@/lib/types";
+import { listPlans } from "@/lib/data/desk";
+import { ReplayView } from "@/components/replay-panel";
 import { getDesk } from "@/lib/data";
 import { broker } from "@/lib/broker";
 import { refreshOrders } from "@/lib/desk/tickets";
@@ -50,6 +52,9 @@ async function Desk() {
   const waiting = orders.filter((o) => o.status === "waiting");
   const placed = orders.filter((o) => o.status !== "waiting");
   const open = desk.trades.filter((t) => !isClosed(t));
+  const planDates = [...new Set(waiting.map((o) => o.payload.date))];
+  const plans = new Map<string, PlanRow>();
+  for (const list of await Promise.all(planDates.map((d) => listPlans(d)))) for (const p of list) plans.set(p.id, p);
 
   return (
     <div className="grid gap-4">
@@ -75,7 +80,7 @@ async function Desk() {
         ) : (
           <div className="grid gap-3">
             {waiting.map((o) => (
-              <WaitingTicket key={o.id} o={o} stale={o.payload.date !== nyDate} />
+              <WaitingTicket key={o.id} o={o} stale={o.payload.date !== nyDate} plan={o.planId ? plans.get(o.planId) : undefined} />
             ))}
           </div>
         )}
@@ -140,7 +145,8 @@ async function Desk() {
   );
 }
 
-function WaitingTicket({ o, stale }: { o: OrderTicket; stale: boolean }) {
+function WaitingTicket({ o, stale, plan }: { o: OrderTicket; stale: boolean; plan?: PlanRow }) {
+  const replay = plan?.replay;
   const label = describe(o.payload);
   return (
     <Panel className={o.kind === "flatten" ? "border-loss/40" : ""}>
@@ -162,6 +168,25 @@ function WaitingTicket({ o, stale }: { o: OrderTicket; stale: boolean }) {
             </ul>
           )}
         </div>
+      )}
+      {o.kind === "entry" && (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer">
+            Replay odds:{" "}
+            {!replay ? (
+              <span className="text-muted">none saved with this plan</span>
+            ) : replay.ok ? (
+              <span className="font-semibold">{replay.verdict}</span>
+            ) : (
+              <span className="text-muted">{replay.message}</span>
+            )}
+          </summary>
+          {replay?.ok && (
+            <div className="mt-2">
+              <ReplayView r={replay} />
+            </div>
+          )}
+        </details>
       )}
       <div className="mt-3">
         <ApproveReject id={o.id} label={label} />

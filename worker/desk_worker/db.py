@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
-from .trade_builder import Fill, Limits, Plan, Trade
+from .trade_builder import NY, Fill, Limits, Plan, Trade
 
 
 class DeskDB:
@@ -157,6 +158,81 @@ class DeskDB:
     def notify_email(self) -> str:
         row = self.conn.execute("select notify_email from settings where user_id = %s", (self.user_id,)).fetchone()
         return (row or {}).get("notify_email") or ""
+
+    # -- scanner and news --------------------------------------------------------
+
+    def watchlist(self) -> list[str]:
+        return [r["symbol"] for r in self.conn.execute("select symbol from watchlist where user_id = %s", (self.user_id,)).fetchall()]
+
+    def news_symbols(self, today: str) -> list[str]:
+        """Watchlist, open positions, today's plans and working tickets: the names news is read for."""
+        rows = self.conn.execute(
+            """select symbol from watchlist where user_id = %(u)s
+               union select symbol from trades where user_id = %(u)s and exit_price is null
+               union select symbol from plans where user_id = %(u)s and date = %(d)s
+               union select symbol from orders where user_id = %(u)s and status in ('waiting', 'submitting', 'submitted')""",
+            {"u": self.user_id, "d": today},
+        ).fetchall()
+        return sorted({r["symbol"] for r in rows if r["symbol"]})
+
+    def sec_user_agent(self) -> str:
+        row = self.conn.execute("select sec_user_agent from settings where user_id = %s", (self.user_id,)).fetchone()
+        return (row or {}).get("sec_user_agent") or ""
+
+    def last_daily_scan(self) -> date | None:
+        row = self.conn.execute("select last_daily_scan from worker_state where user_id = %s", (self.user_id,)).fetchone()
+        return (row or {}).get("last_daily_scan")
+
+    def last_orb_cutoff(self, day: date) -> datetime | None:
+        row = self.conn.execute(
+            "select max(as_of) as at from scan_runs where user_id = %s and type = 'orb' and trading_date = %s", (self.user_id, day)
+        ).fetchone()
+        return (row or {}).get("at")
+
+    def save_scan(self, kind: str, day: date, as_of: datetime, started: datetime, finished: datetime,
+                  counts: dict, hits: list[dict], note: str | None = None) -> None:
+        self.conn.execute(
+            """insert into scan_runs (user_id, type, trading_date, as_of, started_at, finished_at, requested, scanned, usable,
+                                      failed, cutoff, hits, note)
+               values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            (self.user_id, kind, day, as_of, started, finished, counts.get("requested", 0), counts.get("fetched", 0),
+             counts.get("scanned", 0), counts.get("requested", 0) - counts.get("fetched", 0),
+             as_of.astimezone(NY).strftime("%H:%M"), Jsonb(hits), note),
+        )
+        if kind == "daily":
+            self.conn.execute(
+                """insert into worker_state (user_id, last_daily_scan, updated_at) values (%s, %s, now())
+                   on conflict (user_id) do update set last_daily_scan = excluded.last_daily_scan, updated_at = now()""",
+                (self.user_id, day),
+            )
+
+    def last_news_check(self) -> datetime | None:
+        row = self.conn.execute("select last_news_check from worker_state where user_id = %s", (self.user_id,)).fetchone()
+        return (row or {}).get("last_news_check")
+
+    def save_news(self, items: list[dict], at: datetime) -> int:
+        """Each story once: a repeat (same source id or same link) is skipped by the unique indexes."""
+        n = 0
+        with self.conn.cursor() as cur:
+            for it in items:
+                if it["time"] is None or not it["link"]:
+                    continue
+                cur.execute(
+                    """insert into news_items (user_id, item_id, symbol, source, kind, form, items, important, title, summary, url,
+                                               tags, touches, published_at)
+                       values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                       on conflict do nothing""",
+                    (self.user_id, it["id"], it["ticker"], it["source"], it["kind"], it.get("form"), it.get("items") or [],
+                     bool(it.get("important")), it["title"][:500], (it.get("summary") or "")[:1000], it["link"],
+                     it.get("tags") or [], it.get("touches") or [], it["time"]),
+                )
+                n += cur.rowcount
+        self.conn.execute(
+            """insert into worker_state (user_id, last_news_check, updated_at) values (%s, %s, now())
+               on conflict (user_id) do update set last_news_check = excluded.last_news_check, updated_at = now()""",
+            (self.user_id, at),
+        )
+        return n
 
     def commit(self) -> None:
         self.conn.commit()

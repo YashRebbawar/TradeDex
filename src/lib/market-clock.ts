@@ -26,17 +26,23 @@ const EARLY_CLOSE_MIN = 13 * 60;
 type Parts = { date: string; minutes: number; weekday: number };
 
 /** Calendar date, minutes after midnight and weekday (0 = Sunday) in `timeZone`. */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
 export function zonedParts(at: Date, timeZone: string = NY): Parts {
-  const f = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    weekday: "short",
-    hourCycle: "h23",
-  });
+  let f = formatters.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      weekday: "short",
+      hourCycle: "h23",
+    });
+    formatters.set(timeZone, f);
+  }
   const p = Object.fromEntries(f.formatToParts(at).map((x) => [x.type, x.value]));
   const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(p.weekday);
   return {

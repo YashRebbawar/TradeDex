@@ -113,6 +113,8 @@ export type PlanRow = {
   targetR: number | null;
   flatBy: string;
   status: string;
+  /** Replay odds saved when the plan was sent (see lib/desk/replay.ts), or why there are none. */
+  replay: import("./desk/replay").Replay | import("./desk/replay").ReplayError | null;
   createdAt: string;
 };
 
@@ -130,4 +132,70 @@ export type AlertRule = {
   firedAt: string | null;
   channel: "push" | "email";
   createdAt: string;
+};
+
+export type WatchItem = {
+  id: string;
+  symbol: string;
+  source: "scanner" | "manual";
+  setupTag: string | null;
+  addedAt: string;
+  /** Typed in by the user; the Planner warns when it is today. */
+  nextEarnings: string | null;
+  note: string;
+};
+
+export type NewsItem = {
+  id: string;
+  symbol: string;
+  source: string;
+  kind: "headline" | "filing";
+  form: string | null;
+  important: boolean;
+  title: string;
+  summary: string;
+  url: string;
+  tags: string[];
+  touches: string[];
+  publishedAt: string;
+  seen: boolean;
+};
+
+export type ScanHit = {
+  symbol: string;
+  name: string;
+  sector: string;
+  setups: string[];
+  price: number;
+  volume: number;
+  // daily scan
+  closeDate?: string;
+  rsi?: number | null;
+  high20?: number;
+  ma20?: number;
+  // opening-range scan
+  at?: string;
+  barStart?: string;
+  orHigh?: number;
+  orLow?: number;
+  pctOver?: number;
+  volRatio?: number | null;
+};
+
+export type ScanRun = {
+  id: string;
+  type: "daily" | "orb";
+  tradingDate: string;
+  asOf: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  requested: number;
+  /** Names whose bars came back and were checked. */
+  scanned: number;
+  /** Charts that passed the data and liquidity checks. */
+  usable: number;
+  failed: number;
+  cutoff: string | null;
+  hits: ScanHit[];
+  note: string | null;
 };

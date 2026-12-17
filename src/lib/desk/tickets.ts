@@ -21,6 +21,7 @@ import { zonedParts } from "../market-clock";
 import { fingerprint } from "./fingerprint";
 import type { PlanInput } from "./plan-math";
 import { buildEntry, dayState } from "./build";
+import { runReplay } from "./replay-run";
 import {
   checkCancel,
   checkEntry,
@@ -59,6 +60,8 @@ export async function createEntryTicket(p: PlanInput, withAlerts: boolean, now: 
   const built = buildEntry(p, desk.settings, day, now);
   if (!built.ticket || !built.verdict) return { ok: false, message: built.problem ?? "The plan is incomplete." };
   const t = built.ticket;
+  // Every plan carries its replay odds. A failed replay is saved as its reason and does not block the ticket.
+  const replay = await runReplay(p, now);
 
   const planId = await insertPlan({
     symbol: t.symbol,
@@ -73,6 +76,7 @@ export async function createEntryTicket(p: PlanInput, withAlerts: boolean, now: 
     targetR: built.rr,
     flatBy: p.flatBy,
     status: "sent",
+    replay,
   });
   let order: OrderTicket;
   try {

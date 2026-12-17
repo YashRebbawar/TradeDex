@@ -22,6 +22,8 @@ export type PlanInput = {
   targetRule: TargetRule;
   targetPrice: number | null;
   flatBy: string;
+  /** Opening-range length in minutes, for a breakout's replay. */
+  orMinutes?: number;
 };
 
 /**

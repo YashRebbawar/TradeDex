@@ -81,6 +81,44 @@ class Alpaca:
             out[s] = (Decimal(str(snap["latestTrade"]["p"])), Decimal(str(prev)) if prev is not None else None)
         return out
 
+    def bars(self, symbols: list[str], timeframe: str, start: datetime, end: datetime | None = None,
+             adjustment: str = "raw") -> dict[str, list[dict]]:
+        """Bars for many symbols, 100 a request, across pages: {SYM: [{t, o, h, l, c, v}, ...]}."""
+        out: dict[str, list[dict]] = {}
+        syms = sorted(set(symbols))
+        for i in range(0, len(syms), 100):
+            params: dict = {"symbols": ",".join(syms[i:i + 100]), "timeframe": timeframe, "start": start.isoformat(),
+                            "limit": 10000, "adjustment": adjustment, "feed": self.feed, "sort": "asc"}
+            if end is not None:
+                params["end"] = end.isoformat()
+            while True:
+                data = self._get(f"{DATA_URL}/v2/stocks/bars", params) or {}
+                assert isinstance(data, dict)
+                for s, bs in (data.get("bars") or {}).items():
+                    out.setdefault(s, []).extend(bs or [])
+                token = data.get("next_page_token")
+                if not token:
+                    break
+                params["page_token"] = token
+        return out
+
+    def news(self, symbols: list[str], start: datetime, max_pages: int = 4) -> list[dict]:
+        """Alpaca news (Benzinga) for the symbols since `start`, newest first."""
+        if not symbols:
+            return []
+        out: list[dict] = []
+        params: dict = {"symbols": ",".join(sorted(set(symbols))), "start": start.isoformat(), "limit": 50,
+                        "sort": "desc", "include_content": "false"}
+        for _ in range(max_pages):
+            data = self._get(f"{DATA_URL}/v1beta1/news", params) or {}
+            assert isinstance(data, dict)
+            out += data.get("news") or []
+            token = data.get("next_page_token")
+            if not token:
+                break
+            params["page_token"] = token
+        return out
+
     # -- turning Alpaca objects into builder inputs ---------------------------
 
     def leg_of(self, order: dict) -> str:

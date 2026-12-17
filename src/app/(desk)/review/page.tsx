@@ -6,6 +6,11 @@ import { deskGate, equityCurve, liveGate, maxDrawdown, ruleBreaks, statsBySetup,
 import { pct, rMultiple, tone, usd } from "@/lib/format";
 import { Empty, LoadingBlock, PageHeader, Panel, Stat } from "@/components/ui";
 import { RChart } from "@/components/r-chart";
+import { ScanGatePanel } from "@/components/scan-gate";
+import { isDemo } from "@/lib/data";
+import { listScanRuns } from "@/lib/data/scan";
+import { tradingDaysBack } from "@/lib/data/demo";
+import { zonedParts } from "@/lib/market-clock";
 
 export const metadata: Metadata = { title: "Review" };
 
@@ -22,7 +27,8 @@ export default function ReviewPage() {
 
 async function Review() {
   await connection();
-  const desk = await getDesk(new Date());
+  const now = new Date();
+  const [desk, runs] = await Promise.all([getDesk(now), listScanRuns(now, tradingDaysBack(zonedParts(now).date, 6))]);
   const all = summarize("All setups", desk.trades);
   const rows = statsBySetup(desk.trades);
   const curve = equityCurve(desk.trades);
@@ -162,6 +168,10 @@ async function Review() {
           .{" "}
           {desk2.passed ? <span className="text-gain">Gate passed.</span> : <span className="text-muted">Needs 10, with none unapproved.</span>}
         </p>
+      </Panel>
+
+      <Panel title="Gate to Phase 4">
+        <ScanGatePanel runs={runs} demo={isDemo()} />
       </Panel>
 
       <Panel title="Gate to live trading">

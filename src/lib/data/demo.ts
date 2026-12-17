@@ -2,7 +2,7 @@
 // They are made-up examples to show the screens, not anyone's account, and the
 // app labels them that way. Changes last until the server restarts.
 
-import type { AlertRule, Desk, ExitReason, OrderTicket, PlanRow, Settings, Setup, Trade } from "../types";
+import type { AlertRule, Desk, ExitReason, OrderTicket, PlanRow, Settings, Setup, Trade, WatchItem } from "../types";
 import { isTradingDay, nyTimeToDate, zonedParts } from "../market-clock";
 import { resultR, resultUsd } from "../r";
 
@@ -149,6 +149,9 @@ type DemoStore = {
   plans: PlanRow[];
   alerts: AlertRule[];
   audit: Audit[];
+  watchlist: WatchItem[];
+  /** Ids of demo news items marked seen. */
+  seenNews: Set<string>;
 };
 export const store: DemoStore = (g.__deskDemo ??= {
   settings: { ...DEFAULT_SETTINGS },
@@ -158,7 +161,11 @@ export const store: DemoStore = (g.__deskDemo ??= {
   plans: [],
   alerts: [],
   audit: [],
+  watchlist: [],
+  seenNews: new Set(),
 });
+store.watchlist ??= [];
+store.seenNews ??= new Set();
 
 export function demoTrades(now: Date): Trade[] {
   return [...store.extra, ...buildTrades(now)]

@@ -13,6 +13,7 @@ import {
   type Outcome,
 } from "@/lib/desk/tickets";
 import { zonedParts } from "@/lib/market-clock";
+import { runReplay } from "@/lib/desk/replay-run";
 
 const symbol = z
   .string()
@@ -38,6 +39,7 @@ const PlanForm = z.object({
   targetRule: z.enum(["1R", "2R", "3R", "price"]),
   targetPrice: maybe,
   flatBy: hhmm,
+  orMinutes: z.preprocess((v) => (v === "" || v == null ? 15 : v), z.coerce.number().int().refine((m) => [5, 15, 30].includes(m), "5, 15 or 30")),
   alerts: z.preprocess((v) => v === "on" || v === true, z.boolean()),
 });
 
@@ -61,6 +63,18 @@ export async function sendPlanAction(_prev: Outcome | null, form: FormData): Pro
   const out = await guarded(() => createEntryTicket(plan, alerts, new Date()));
   if (out.ok) refresh();
   return out;
+}
+
+/** Replay odds for the plan on screen. Reads market data only. */
+export async function replayAction(form: FormData) {
+  try {
+    await currentUserId();
+  } catch (e) {
+    return { ok: false as const, message: e instanceof Error ? e.message : "Sign in again." };
+  }
+  const parsed = PlanForm.omit({ alerts: true }).safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { ok: false as const, message: parsed.error.issues.map((i) => `${String(i.path[0])}: ${i.message}`).join("; ") };
+  return runReplay(parsed.data, new Date());
 }
 
 export async function openingRangeAction(sym: string, minutes: number) {

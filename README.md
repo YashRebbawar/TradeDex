@@ -1,6 +1,6 @@
 # Day Trading Desk
 
-A private web app that runs one day trade from setup to exit and keeps an honest record of every trade. This repository holds **Phase 1 (the Journal MVP)** and **Phase 2 (planning and placing orders)** from the website plan.
+A private web app that runs one day trade from setup to exit and keeps an honest record of every trade. This repository holds **Phase 1 (the Journal MVP)**, **Phase 2 (planning and placing orders)** and **Phase 3 (scanner, watchlist, news and replay odds)** from the website plan.
 
 Phase 1:
 
@@ -19,7 +19,12 @@ Phase 2:
 - **Alerts** (`/alerts`): price above/below, stop, target and flat-by rules, sent by the worker as web push, with email as the fallback
 - Review shows the Phase 2 gate: 10 paper trades, none without an approved ticket
 
-Scanner and Watchlist are Phase 3. They appear in the navigation, marked with their phase, but are not built yet.
+Phase 3:
+
+- **Scanner** (`/scanner`): the worker's pre-market scan on daily closes (20-day breakout, bull flag, reclaimed 20-day average, oversold, oversold bounce) and an opening-range scan on 5-minute bars at every 5-minute cutoff from 9:50 ET to the end of your entry window, with trigger time, range, % over the high and volume against the range's bars. Filters for price, volume, sector, setup and your watchlist. A hit is marked **stale** once the price moves on: a breakout 1% past its close or back inside the range, a daily setup 3% from its close, anything from an earlier day. Each hit has **Add to watchlist** and **Plan this** (the Planner opens with the setup, range and entry filled in)
+- **Watchlist** (`/watchlist`): last price, % from yesterday's close and a **MOVING** flag at 3% or more; headlines (Alpaca news) and SEC 8-K filings newest first, tagged earnings, deal, halt, legal or analyst, each story once; the next earnings date you type, with a warning when it is today
+- **Replay** (Planner step 3): 10,000 simulated sessions built from the symbol's own recent full 5-minute sessions (about 60, at least 20), plus the same rule replayed on each real session, shown as odds and a one-line verdict and labelled as a simulation. Seeded, so the same plan gives the same numbers. The result is saved with the plan and shown on the ticket at the Order desk
+- Scanner and Review show the Phase 3 gate: the first opening-range scan of a day covers 200 names and finishes by 9:55 ET
 
 ## Try it in demo mode
 
@@ -32,7 +37,7 @@ Open http://localhost:3000. With no Supabase settings the app runs on in-memory 
 
 ## Set up for real
 
-1. **Supabase**: create a project, then run `supabase/migrations/0001_schema.sql` and `0002_phase2_orders_alerts.sql`, in that order (SQL editor or `supabase db push`). In Auth settings turn off sign-ups, create your user, enable TOTP MFA, and set the session time-box to 12 hours.
+1. **Supabase**: create a project, then run `supabase/migrations/0001_schema.sql`, `0002_phase2_orders_alerts.sql` and `0003_phase3_scanner_news.sql`, in that order (SQL editor or `supabase db push`). In Auth settings turn off sign-ups, create your user, enable TOTP MFA, and set the session time-box to 12 hours.
 2. **Web app**: copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `ALLOWED_EMAIL`. For Phase 2 add:
    - `SUPABASE_SERVICE_ROLE_KEY`: the server writes orders with it; the browser can only read them
    - `ALPACA_PAPER_KEY_ID` and `ALPACA_PAPER_SECRET_KEY`: your Alpaca **paper** keys. The app's broker client talks only to `paper-api.alpaca.markets`
@@ -49,6 +54,8 @@ Open http://localhost:3000. With no Supabase settings the app runs on in-memory 
    ```
 
    Set `DATABASE_URL` (the Supabase direct connection string), `DESK_USER_ID` (your user's id from Supabase Auth), and your Alpaca **paper** keys as `ALPACA_KEY_ID` / `ALPACA_SECRET_KEY`. The loop syncs each minute from 04:00 to 20:30 New York time on weekdays; `--once` runs a single sync for a cron job. The worker refuses to start with `ALPACA_PAPER=false`.
+
+   For the scanner and news (Phase 3) the worker uses the same Alpaca keys. Each weekday it runs the daily scan once from 07:00 ET and the opening-range scan at each 5-minute cutoff from 9:50 ET, once each, and reads news every 15 minutes from 07:00 to 16:30 ET for your watchlist, open positions, today's plans and working tickets. Set `SEC_USER_AGENT` (or fill it in Settings) to a name and email, as the SEC asks, to also read 8-K filings; without it only headlines are read. `SCAN_UNIVERSE` points to another CSV of `symbol,name,sector` if you do not want the 244 names in `worker/desk_worker/data/universe.csv`; your watchlist is always added. `python -m desk_worker.main --scan orb` (or `daily`) runs one scan now. The web app needs `ALPACA_PAPER_KEY_ID` / `ALPACA_PAPER_SECRET_KEY` for quotes and the replay's 5-minute bars.
 
    For alerts also set `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (a `mailto:` address), and for the email fallback `RESEND_API_KEY` and `ALERT_EMAIL_FROM`. Each minute, after the sync, the worker checks open alert rules against Alpaca snapshots. It marks an alert as fired before sending it, so one alert never rings twice. The worker never places, changes or cancels an order.
 
@@ -73,8 +80,8 @@ Rule breaks recorded per trade: no stop, risk at the stop over the max loss per 
 ## Tests
 
 ```bash
-npm test                                         # R math, market clock, review stats, plan math, sizing, risk check
-cd worker && pip install -r requirements-dev.txt && python -m pytest   # trade builder, Alpaca mapping, alert rules
+npm test                                         # R math, market clock, review stats, plan math, sizing, risk check, replay, scanner helpers
+cd worker && pip install -r requirements-dev.txt && python -m pytest   # trade builder, Alpaca mapping, alert rules, scans, news
 ```
 
 ## Not done yet, and known limits
@@ -82,7 +89,11 @@ cd worker && pip install -r requirements-dev.txt && python -m pytest   # trade b
 - **Passkeys.** The plan asks for passkey or TOTP; this build has TOTP. Add passkeys when Supabase Auth supports them for your project.
 - **Holiday list.** NYSE holidays and early closes for 2026–2027 are a fixed list in `src/lib/market-clock.ts`. Check them against the NYSE calendar each year.
 - **The Phase 2 gate is not met yet.** It needs 10 real paper trades placed through the Order desk; Review tracks it. The Phase 1 gate (every fill in the Journal within a minute) also has to be checked against your Alpaca paper account.
-- **Replay** in the Planner is a placeholder until Phase 3.
+- **The Phase 3 gate is not checked on a real account yet.** In demo mode the sample scans finish at 9:50, but demo scans never count. Run the worker on a weekday morning and watch Review.
+- **IEX feed.** Alpaca's free IEX feed misses 5-minute bars for thin names: those charts are counted as unusable in the scan, and the replay refuses a symbol with fewer than 20 full sessions. The SIP feed (`ALPACA_FEED=sip`) needs a paid plan.
+- **Earnings dates are typed by hand** on the Watchlist: no free source gives them reliably. The warning only knows what you typed.
+- **The replay's history line** knows the opening-range breakout only. Other setups get the simulated odds without it.
+- **Scan names.** The universe is a fixed list of 244 liquid US stocks and ETFs; delistings and ticker changes need editing by hand.
 - **Long trades only.** Short selling is not supported.
 - **Realtime.** Today refreshes on navigation; Supabase Realtime pushes are not wired in yet.
 - **The 11 skills.** The worker does not yet import the existing Python skill scripts. Plans saved by them should be written to the `plans` table so trades pick up their setup.

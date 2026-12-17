@@ -9,8 +9,8 @@ type Item = { href: string; label: string; phase?: string };
 // Pages from later phases are listed but not linked yet.
 export const PAGES: Item[] = [
   { href: "/", label: "Today" },
-  { href: "/scanner", label: "Scanner", phase: "Phase 3" },
-  { href: "/watchlist", label: "Watchlist", phase: "Phase 3" },
+  { href: "/scanner", label: "Scanner" },
+  { href: "/watchlist", label: "Watchlist" },
   { href: "/plan", label: "Planner" },
   { href: "/orders", label: "Order desk" },
   { href: "/journal", label: "Journal" },
@@ -61,7 +61,7 @@ export function BottomNav() {
 }
 
 export function BottomNavFor({ path }: { path: string }) {
-  const items = PAGES.filter((p) => ["/", "/plan", "/orders", "/journal", "/review"].includes(p.href));
+  const items = PAGES.filter((p) => ["/", "/scanner", "/plan", "/orders", "/journal"].includes(p.href));
   return (
     <nav
       aria-label="Pages"

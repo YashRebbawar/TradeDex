@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useRef, useState, useTransition } from "react";
 import { useNow } from "./clock";
 import Link from "next/link";
 import type { Settings } from "@/lib/types";
@@ -11,6 +11,7 @@ import { buildEntry } from "@/lib/desk/build";
 import { openingRangeAction, sendPlanAction } from "@/app/(desk)/desk-actions";
 import type { Outcome } from "@/lib/desk/tickets";
 import { price, usd } from "@/lib/format";
+import { ReplayPanel } from "./replay-panel";
 
 const SETUPS = ["opening-range breakout", "level", "20-day breakout", "bull flag", "reclaimed 20-day average", "oversold bounce"];
 
@@ -38,24 +39,35 @@ function Num({ label, name, value, onChange, step = "0.01", hint }: { label: str
   );
 }
 
+export type PlannerPrefill = { setup?: string; orHigh?: string; orLow?: string; entry?: string; entryType?: EntryType };
+export type SymbolContext = { earnings: string | null; news: { title: string; url: string; tags: string[]; publishedAt: string; important: boolean }[] };
+
 export function PlannerForm({
   initialSymbol,
   settings,
   day,
   brokerKind,
+  prefill = {},
+  context = {},
+  today,
 }: {
   initialSymbol: string;
   settings: Settings;
   day: DayState;
   brokerKind: "alpaca-paper" | "simulated" | null;
+  prefill?: PlannerPrefill;
+  /** Earnings dates and recent news per symbol, from the Watchlist. */
+  context?: Record<string, SymbolContext>;
+  today: string;
 }) {
+  const formRef = useRef<HTMLFormElement>(null);
   const [symbol, setSymbol] = useState(initialSymbol);
-  const [setup, setSetup] = useState(SETUPS[0]);
+  const [setup, setSetup] = useState(prefill.setup && SETUPS.includes(prefill.setup) ? prefill.setup : SETUPS[0]);
   const [orMinutes, setOrMinutes] = useState("15");
-  const [orHigh, setOrHigh] = useState("");
-  const [orLow, setOrLow] = useState("");
-  const [entry, setEntry] = useState("");
-  const [entryType, setEntryType] = useState<EntryType>("stop_limit");
+  const [orHigh, setOrHigh] = useState(prefill.orHigh ?? "");
+  const [orLow, setOrLow] = useState(prefill.orLow ?? "");
+  const [entry, setEntry] = useState(prefill.entry ?? "");
+  const [entryType, setEntryType] = useState<EntryType>(prefill.entryType ?? "stop_limit");
   const [stopRule, setStopRule] = useState<StopRule>("range-midpoint");
   const [stopPrice, setStopPrice] = useState("");
   const [stopPercent, setStopPercent] = useState("1");
@@ -88,8 +100,10 @@ export function PlannerForm({
     targetRule,
     targetPrice: n(targetPrice),
     flatBy,
+    orMinutes: Number(orMinutes),
   };
   const built = now ? buildEntry(input, settings, day, now) : null;
+  const ctx = context[input.symbol];
 
   function loadRange() {
     setRangeMsg("");
@@ -117,7 +131,7 @@ export function PlannerForm({
 
   const v = built?.verdict;
   return (
-    <form action={send} className="grid gap-4">
+    <form ref={formRef} action={send} className="grid gap-4">
       <Step n={1} title="Setup and entry" done={!!built?.ticket}>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <label className="grid gap-1 text-xs text-muted">
@@ -144,7 +158,7 @@ export function PlannerForm({
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <label className="grid gap-1 text-xs text-muted">
               Range minutes
-              <select value={orMinutes} onChange={(e) => setOrMinutes(e.target.value)} className="text-sm">
+              <select name="orMinutes" value={orMinutes} onChange={(e) => setOrMinutes(e.target.value)} className="text-sm">
                 {["5", "15", "30"].map((m) => (
                   <option key={m}>{m}</option>
                 ))}
@@ -163,12 +177,36 @@ export function PlannerForm({
           <>
             <input type="hidden" name="orHigh" value="" />
             <input type="hidden" name="orLow" value="" />
+            <input type="hidden" name="orMinutes" value={orMinutes} />
           </>
         )}
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Num label={entryType === "stop_limit" ? "Entry trigger" : "Entry limit"} name="entry" value={entry} onChange={setEntry} hint={isOrb ? "One cent over the range high" : undefined} />
         </div>
         {rangeMsg && <p className="mt-2 text-xs text-muted">{rangeMsg}</p>}
+        {ctx?.earnings && ctx.earnings >= today && (
+          <p role="note" className={`mt-3 rounded-md border px-3 py-2 text-sm ${ctx.earnings === today ? "border-loss/40 bg-loss/10 text-loss" : "border-line text-muted"}`}>
+            {ctx.earnings === today
+              ? `${input.symbol} reports earnings today (${ctx.earnings}): the price can jump past any stop. The date is the one you typed on the Watchlist.`
+              : `Next earnings ${ctx.earnings}, after today's flat-by.`}
+          </p>
+        )}
+        {ctx && ctx.news.length > 0 && (
+          <div className="mt-3 text-sm">
+            <p className="text-xs text-muted">Latest news for {input.symbol} (leads, not facts; open the story before you rely on it)</p>
+            <ul className="mt-1 grid gap-1">
+              {ctx.news.slice(0, 3).map((n) => (
+                <li key={n.url}>
+                  {n.important && <span className="mr-1 text-warn">!</span>}
+                  <a href={n.url} target="_blank" rel="noreferrer" className="underline decoration-line underline-offset-2 hover:decoration-ink">
+                    {n.title}
+                  </a>
+                  {n.tags.length > 0 && <span className="text-xs text-muted"> · {n.tags.join(", ")}</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {entryType === "stop_limit" && Number(entry) > 0 && built && built.fill > 0 && (
           <p className="mt-2 text-xs text-muted">Fills no higher than {price(built.fill)}; sizing and R use that worst case.</p>
         )}
@@ -232,8 +270,12 @@ export function PlannerForm({
         </dl>
       </Step>
 
-      <Step n={3} title="Replay">
-        <p className="text-sm text-muted">Replay odds (10,000 simulated sessions plus the rule&apos;s real history) arrive in Phase 3.</p>
+      <Step n={3} title="Replay" done={false}>
+        <ReplayPanel
+          form={() => formRef.current}
+          signature={JSON.stringify(input)}
+          ready={!!brokerKind && built?.stop != null && built?.target != null && input.entry > 0 && !!input.symbol}
+        />
       </Step>
 
       <Step n={4} title="Size" done={(built?.sized.shares ?? 0) > 0}>
