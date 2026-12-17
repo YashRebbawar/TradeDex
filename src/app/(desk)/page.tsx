@@ -8,6 +8,7 @@ import { NY, formatIn, zonedParts } from "@/lib/market-clock";
 import { holdTime, price, rMultiple, tone, usd } from "@/lib/format";
 import { Empty, LoadingBlock, Meter, PageHeader, Panel, Result } from "@/components/ui";
 import { FlatByCountdown, MarketClockCard } from "@/components/clock";
+import { CloseButton } from "@/components/ticket-buttons";
 
 export default function TodayPage() {
   return (
@@ -165,13 +166,7 @@ function PositionCard({ trade: t, flatBy }: { trade: Trade; flatBy: string }) {
           {t.lastPriceAt ? `Price as of ${formatIn(new Date(t.lastPriceAt), NY)} ET` : "No price yet"}
           {t.paper && " · paper"}
         </span>
-        <button
-          disabled
-          title="The Close position ticket arrives with the Order desk in Phase 2"
-          className="rounded-md border border-line px-3 py-1.5 text-xs text-muted disabled:cursor-not-allowed"
-        >
-          Close position · Phase 2
-        </button>
+        <CloseButton symbol={t.symbol} compact />
       </div>
     </Panel>
   );

@@ -2,7 +2,7 @@
 // They are made-up examples to show the screens, not anyone's account, and the
 // app labels them that way. Changes last until the server restarts.
 
-import type { Desk, ExitReason, Settings, Setup, Trade } from "../types";
+import type { AlertRule, Desk, ExitReason, OrderTicket, PlanRow, Settings, Setup, Trade } from "../types";
 import { isTradingDay, nyTimeToDate, zonedParts } from "../market-clock";
 import { resultR, resultUsd } from "../r";
 
@@ -135,20 +135,52 @@ function buildTrades(now: Date): Trade[] {
   return trades.sort((a, b) => b.enteredAt.localeCompare(a.enteredAt));
 }
 
-const store: { settings: Settings; edits: Map<string, Pick<Trade, "notes" | "mood">> } = {
-  settings: { ...DEFAULT_SETTINGS },
-  edits: new Map(),
+type Audit = { at: string; action: string; detail: unknown };
+
+// Kept on globalThis so the dev server's hot reload does not wipe it.
+const g = globalThis as unknown as { __deskDemo?: DemoStore };
+type DemoStore = {
+  settings: Settings;
+  /** Changes to generated trades: notes, mood, and exits made from the Order desk. */
+  patches: Map<string, Partial<Trade>>;
+  /** Trades opened from the Order desk by the simulated broker. */
+  extra: Trade[];
+  orders: OrderTicket[];
+  plans: PlanRow[];
+  alerts: AlertRule[];
+  audit: Audit[];
 };
+export const store: DemoStore = (g.__deskDemo ??= {
+  settings: { ...DEFAULT_SETTINGS },
+  patches: new Map(),
+  extra: [],
+  orders: [],
+  plans: [],
+  alerts: [],
+  audit: [],
+});
+
+export function demoTrades(now: Date): Trade[] {
+  return [...store.extra, ...buildTrades(now)]
+    .map((t) => ({ ...t, ...(store.patches.get(t.id) ?? {}) }))
+    .sort((a, b) => b.enteredAt.localeCompare(a.enteredAt));
+}
 
 export function demoDesk(now: Date): Desk {
-  const trades = buildTrades(now).map((t) => ({ ...t, ...(store.edits.get(t.id) ?? {}) }));
-  return { settings: { ...store.settings }, trades, lastSyncAt: now.toISOString(), demo: true };
+  return { settings: { ...store.settings }, trades: demoTrades(now), lastSyncAt: now.toISOString(), demo: true };
 }
 
 export function demoSaveSettings(s: Settings) {
   store.settings = { ...s };
+  store.audit.push({ at: new Date().toISOString(), action: "settings_change", detail: s });
 }
 
 export function demoUpdateNotes(id: string, notes: string, mood: string | null) {
-  store.edits.set(id, { notes, mood });
+  store.patches.set(id, { ...(store.patches.get(id) ?? {}), notes, mood });
+}
+
+export function demoPatchTrade(id: string, patch: Partial<Trade>) {
+  const extra = store.extra.find((t) => t.id === id);
+  if (extra) Object.assign(extra, patch);
+  else store.patches.set(id, { ...(store.patches.get(id) ?? {}), ...patch });
 }

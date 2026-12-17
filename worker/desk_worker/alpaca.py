@@ -67,6 +67,20 @@ class Alpaca:
         assert isinstance(data, dict)
         return {s: (Decimal(str(t["p"])), t["t"]) for s, t in (data.get("trades") or {}).items()}
 
+    def snapshots(self, symbols: list[str]) -> dict[str, tuple[Decimal, Decimal | None]]:
+        """Last trade price and yesterday's close per symbol."""
+        if not symbols:
+            return {}
+        data = self._get(f"{DATA_URL}/v2/stocks/snapshots", {"symbols": ",".join(sorted(set(symbols))), "feed": self.feed})
+        assert isinstance(data, dict)
+        out = {}
+        for s, snap in data.items():
+            if not snap or not snap.get("latestTrade"):
+                continue
+            prev = (snap.get("prevDailyBar") or {}).get("c")
+            out[s] = (Decimal(str(snap["latestTrade"]["p"])), Decimal(str(prev)) if prev is not None else None)
+        return out
+
     # -- turning Alpaca objects into builder inputs ---------------------------
 
     def leg_of(self, order: dict) -> str:

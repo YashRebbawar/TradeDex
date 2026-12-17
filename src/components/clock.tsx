@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { IST, NY, formatIn, marketClock, nyClockTime } from "@/lib/market-clock";
 
 /** Re-renders every `ms`; null until mounted so server and client agree. */
-function useNow(ms: number): Date | null {
+export function useNow(ms: number): Date | null {
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
     const tick = () => setNow(new Date());

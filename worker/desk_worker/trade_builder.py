@@ -129,10 +129,13 @@ def build_trades(
     limits: Limits,
     implied: dict[str, Plan] | None = None,
     now: datetime | None = None,
+    approved_entries: set[str] | None = None,
 ) -> list[Trade]:
     """Walk each symbol's fills in time order; a trade opens when the position leaves 0 and closes when it returns.
 
     `implied` maps an entry order id to a plan read from its bracket legs, used when no saved plan matches.
+    `approved_entries`, once the Order desk is in use, holds the broker ids of approved entry orders;
+    an entry outside it is flagged.
     """
     implied = implied or {}
     trades: list[Trade] = []
@@ -166,6 +169,10 @@ def build_trades(
     for t in sorted(trades, key=lambda t: t.entered_at):
         per_day[t.date] = per_day.get(t.date, 0) + 1
         _settle(t, limits, per_day[t.date], t.symbol in open_by_symbol and open_by_symbol[t.symbol] is t, now)
+        if approved_entries is not None and t.entry_fills[0].broker_order_id not in approved_entries:
+            t.rule_breaks.insert(0, "Entry without an approved ticket")
+            if t.rules_followed is not None:
+                t.rules_followed = False
     return trades
 
 

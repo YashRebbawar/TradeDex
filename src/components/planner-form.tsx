@@ -1,0 +1,303 @@
+"use client";
+
+import { useActionState, useState, useTransition } from "react";
+import { useNow } from "./clock";
+import Link from "next/link";
+import type { Settings } from "@/lib/types";
+import type { DayState } from "@/lib/desk/risk";
+import { describe } from "@/lib/desk/risk";
+import type { EntryType, PlanInput, StopRule, TargetRule } from "@/lib/desk/plan-math";
+import { buildEntry } from "@/lib/desk/build";
+import { openingRangeAction, sendPlanAction } from "@/app/(desk)/desk-actions";
+import type { Outcome } from "@/lib/desk/tickets";
+import { price, usd } from "@/lib/format";
+
+const SETUPS = ["opening-range breakout", "level", "20-day breakout", "bull flag", "reclaimed 20-day average", "oversold bounce"];
+
+const n = (v: string) => (v.trim() === "" ? null : Number(v));
+
+function Step({ n: num, title, children, done }: { n: number; title: string; children: React.ReactNode; done?: boolean }) {
+  return (
+    <section className="rounded-xl border border-line bg-panel p-4">
+      <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold">
+        <span className={`grid h-6 w-6 place-items-center rounded-full text-xs ${done ? "bg-gain/20 text-gain" : "bg-panel-2 text-muted"}`}>{num}</span>
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function Num({ label, name, value, onChange, step = "0.01", hint }: { label: string; name: string; value: string; onChange: (v: string) => void; step?: string; hint?: string }) {
+  return (
+    <label className="grid content-start gap-1 text-xs text-muted">
+      {label}
+      <input name={name} type="number" inputMode="decimal" step={step} min="0" value={value} onChange={(e) => onChange(e.target.value)} className="num text-sm" />
+      {hint && <span>{hint}</span>}
+    </label>
+  );
+}
+
+export function PlannerForm({
+  initialSymbol,
+  settings,
+  day,
+  brokerKind,
+}: {
+  initialSymbol: string;
+  settings: Settings;
+  day: DayState;
+  brokerKind: "alpaca-paper" | "simulated" | null;
+}) {
+  const [symbol, setSymbol] = useState(initialSymbol);
+  const [setup, setSetup] = useState(SETUPS[0]);
+  const [orMinutes, setOrMinutes] = useState("15");
+  const [orHigh, setOrHigh] = useState("");
+  const [orLow, setOrLow] = useState("");
+  const [entry, setEntry] = useState("");
+  const [entryType, setEntryType] = useState<EntryType>("stop_limit");
+  const [stopRule, setStopRule] = useState<StopRule>("range-midpoint");
+  const [stopPrice, setStopPrice] = useState("");
+  const [stopPercent, setStopPercent] = useState("1");
+  const [atr, setAtr] = useState("");
+  const [atrMultiple, setAtrMultiple] = useState("1");
+  const [targetRule, setTargetRule] = useState<TargetRule>("2R");
+  const [targetPrice, setTargetPrice] = useState("");
+  const [flatBy, setFlatBy] = useState(settings.flatBy);
+  const [alerts, setAlerts] = useState(true);
+  const [rangeMsg, setRangeMsg] = useState("");
+  const [loading, startLoading] = useTransition();
+  const [state, send, sending] = useActionState<Outcome | null, FormData>(sendPlanAction, null);
+
+  // The risk check depends on the clock (entry window, flat-by): re-run it as time passes.
+  const now = useNow(15_000);
+
+  const isOrb = setup === "opening-range breakout";
+  const input: PlanInput = {
+    symbol: symbol.trim().toUpperCase(),
+    setup,
+    orHigh: n(orHigh),
+    orLow: n(orLow),
+    entry: n(entry) ?? 0,
+    entryType,
+    stopRule,
+    stopPrice: n(stopPrice),
+    stopPercent: n(stopPercent),
+    atr: n(atr),
+    atrMultiple: n(atrMultiple),
+    targetRule,
+    targetPrice: n(targetPrice),
+    flatBy,
+  };
+  const built = now ? buildEntry(input, settings, day, now) : null;
+
+  function loadRange() {
+    setRangeMsg("");
+    startLoading(async () => {
+      const r = await openingRangeAction(symbol, Number(orMinutes));
+      if (!r.ok) return setRangeMsg(r.message);
+      setOrHigh(r.high.toFixed(2));
+      setOrLow(r.low.toFixed(2));
+      if (!entry) setEntry((r.high + 0.01).toFixed(2));
+      setRangeMsg(`${r.bars} one-minute bars${r.simulated ? " · simulated in demo mode" : ""}`);
+    });
+  }
+
+  if (state?.ok) {
+    return (
+      <div className="rounded-xl border border-gain/30 bg-gain/10 p-4 text-sm">
+        <p className="font-semibold text-gain">{state.message}</p>
+        <p className="mt-1 text-muted">Nothing is sent to the broker until you tap Approve on the ticket.</p>
+        <Link href="/orders" className="mt-3 inline-block rounded-md bg-accent px-3 py-1.5 font-semibold text-bg">
+          Open the Order desk
+        </Link>
+      </div>
+    );
+  }
+
+  const v = built?.verdict;
+  return (
+    <form action={send} className="grid gap-4">
+      <Step n={1} title="Setup and entry" done={!!built?.ticket}>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <label className="grid gap-1 text-xs text-muted">
+            Symbol
+            <input name="symbol" value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} required autoCapitalize="characters" className="text-sm uppercase" />
+          </label>
+          <label className="col-span-1 grid gap-1 text-xs text-muted sm:col-span-2">
+            Setup
+            <select name="setup" value={setup} onChange={(e) => setSetup(e.target.value)} className="text-sm">
+              {SETUPS.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-xs text-muted">
+            Order
+            <select name="entryType" value={entryType} onChange={(e) => setEntryType(e.target.value as EntryType)} className="text-sm">
+              <option value="stop_limit">Buy on the break (stop-limit)</option>
+              <option value="limit">Buy at a limit</option>
+            </select>
+          </label>
+        </div>
+        {isOrb && (
+          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <label className="grid gap-1 text-xs text-muted">
+              Range minutes
+              <select value={orMinutes} onChange={(e) => setOrMinutes(e.target.value)} className="text-sm">
+                {["5", "15", "30"].map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+            <Num label="Range high" name="orHigh" value={orHigh} onChange={setOrHigh} />
+            <Num label="Range low" name="orLow" value={orLow} onChange={setOrLow} />
+            <div className="flex items-end">
+              <button type="button" onClick={loadRange} disabled={!symbol || loading || !brokerKind} className="w-full rounded-md border border-line px-3 py-2 text-sm hover:bg-panel-2 disabled:opacity-50">
+                {loading ? "Loading…" : "Load range"}
+              </button>
+            </div>
+          </div>
+        )}
+        {!isOrb && (
+          <>
+            <input type="hidden" name="orHigh" value="" />
+            <input type="hidden" name="orLow" value="" />
+          </>
+        )}
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Num label={entryType === "stop_limit" ? "Entry trigger" : "Entry limit"} name="entry" value={entry} onChange={setEntry} hint={isOrb ? "One cent over the range high" : undefined} />
+        </div>
+        {rangeMsg && <p className="mt-2 text-xs text-muted">{rangeMsg}</p>}
+        {entryType === "stop_limit" && Number(entry) > 0 && built && built.fill > 0 && (
+          <p className="mt-2 text-xs text-muted">Fills no higher than {price(built.fill)}; sizing and R use that worst case.</p>
+        )}
+      </Step>
+
+      <Step n={2} title="Exit plan" done={built?.stop != null && built?.target != null}>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <label className="grid gap-1 text-xs text-muted">
+            Stop rule
+            <select name="stopRule" value={stopRule} onChange={(e) => setStopRule(e.target.value as StopRule)} className="text-sm">
+              <option value="range-midpoint">Range midpoint</option>
+              <option value="range-low">Range low</option>
+              <option value="price">Price</option>
+              <option value="percent">% below entry</option>
+              <option value="atr">ATR multiple</option>
+            </select>
+          </label>
+          {stopRule === "price" ? <Num label="Stop price" name="stopPrice" value={stopPrice} onChange={setStopPrice} /> : <input type="hidden" name="stopPrice" value={stopPrice} />}
+          {stopRule === "percent" ? <Num label="% below" name="stopPercent" value={stopPercent} onChange={setStopPercent} step="0.1" /> : <input type="hidden" name="stopPercent" value={stopPercent} />}
+          {stopRule === "atr" ? (
+            <>
+              <Num label="ATR" name="atr" value={atr} onChange={setAtr} />
+              <Num label="× ATR" name="atrMultiple" value={atrMultiple} onChange={setAtrMultiple} step="0.1" />
+            </>
+          ) : (
+            <>
+              <input type="hidden" name="atr" value={atr} />
+              <input type="hidden" name="atrMultiple" value={atrMultiple} />
+            </>
+          )}
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <label className="grid gap-1 text-xs text-muted">
+            Target
+            <select name="targetRule" value={targetRule} onChange={(e) => setTargetRule(e.target.value as TargetRule)} className="text-sm">
+              <option value="1R">1R</option>
+              <option value="2R">2R</option>
+              <option value="3R">3R</option>
+              <option value="price">Price</option>
+            </select>
+          </label>
+          {targetRule === "price" ? <Num label="Target price" name="targetPrice" value={targetPrice} onChange={setTargetPrice} /> : <input type="hidden" name="targetPrice" value={targetPrice} />}
+          <label className="grid gap-1 text-xs text-muted">
+            Flat by (ET)
+            <input name="flatBy" type="time" value={flatBy} onChange={(e) => setFlatBy(e.target.value)} className="num text-sm" />
+          </label>
+        </div>
+        <dl className="num mt-3 grid grid-cols-3 gap-3 text-sm">
+          <div>
+            <dt className="text-xs text-muted">Stop</dt>
+            <dd>{price(built?.stop)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted">Target</dt>
+            <dd>{price(built?.target)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted">Reward:risk</dt>
+            <dd>{built?.rr?.toFixed(2) ?? "—"}</dd>
+          </div>
+        </dl>
+      </Step>
+
+      <Step n={3} title="Replay">
+        <p className="text-sm text-muted">Replay odds (10,000 simulated sessions plus the rule&apos;s real history) arrive in Phase 3.</p>
+      </Step>
+
+      <Step n={4} title="Size" done={(built?.sized.shares ?? 0) > 0}>
+        {built && built.sized.byLimit.length > 0 ? (
+          <>
+            <p className="num text-lg font-semibold">
+              {built.sized.shares} shares <span className="text-sm font-normal text-muted">· decided by {built.sized.decidedBy}</span>
+            </p>
+            <ul className="num mt-2 grid gap-1 text-sm">
+              {built.sized.byLimit.map((l) => (
+                <li key={l.limit} className={`flex justify-between ${l.limit === built.sized.decidedBy ? "text-ink" : "text-muted"}`}>
+                  <span>{l.limit}</span>
+                  <span>{l.shares} shares</span>
+                </li>
+              ))}
+            </ul>
+            <p className="num mt-2 text-sm">
+              Max loss at the stop <span className="font-semibold">{usd(built.sized.maxLoss)}</span> · cost {usd(built.sized.cost)}
+            </p>
+          </>
+        ) : (
+          <p className="text-sm text-muted">{built?.problem ?? "Fill in the entry and exit plan."}</p>
+        )}
+      </Step>
+
+      <Step n={5} title="Risk check" done={v?.verdict === "PASS"}>
+        {v ? (
+          <>
+            <p className={`mb-2 text-lg font-bold ${v.verdict === "PASS" ? "text-gain" : "text-loss"}`}>{v.verdict}</p>
+            <ul className="grid gap-1 text-sm">
+              {v.checks.map((c) => (
+                <li key={c.rule} className="flex gap-2">
+                  <span aria-hidden className={c.ok ? "text-gain" : "text-loss"}>{c.ok ? "✓" : "✕"}</span>
+                  <span className={c.ok ? "text-muted" : ""}>
+                    <span className="font-medium text-ink">{c.rule}</span> · {c.detail}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="text-sm text-muted">{built?.problem ?? "Waiting for the plan."}</p>
+        )}
+      </Step>
+
+      <Step n={6} title="Send to the Order desk">
+        {built?.ticket && <p className="mb-3 text-sm">{describe(built.ticket)}</p>}
+        <label className="mb-3 flex items-center gap-2 text-sm">
+          <input type="checkbox" name="alerts" checked={alerts} onChange={(e) => setAlerts(e.target.checked)} className="w-auto" />
+          Add stop, target and flat-by alerts
+        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <button disabled={sending || !built?.ticket || built.ticket.qty < 1} className="rounded-md bg-accent px-4 py-2 text-sm font-semibold text-bg disabled:opacity-50">
+            {sending ? "Sending…" : "Send to the Order desk"}
+          </button>
+          {state && !state.ok && <span role="alert" className="text-sm text-loss">{state.message}</span>}
+        </div>
+        <p className="mt-2 text-xs text-muted">
+          {v?.verdict === "BLOCK"
+            ? "You can send a blocked ticket to prepare it; Approve runs the check again and stays refused until it passes."
+            : "The ticket waits for your Approve. The check runs again at that moment."}{" "}
+          Not financial advice.
+        </p>
+      </Step>
+    </form>
+  );
+}

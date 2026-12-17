@@ -106,3 +106,10 @@ export function liveGate(trades: Trade[]) {
   const s = summarize("paper", paper);
   return { trades: paper.length, avgR: s.avgR, passed: paper.length >= 40 && (s.avgR ?? 0) > 0 };
 }
+
+/** Phase 2 gate: 10 paper trades through the Order desk, none entered without an approved ticket. */
+export function deskGate(trades: Trade[]) {
+  const unapproved = trades.filter((t) => t.ruleBreaks.includes("Entry without an approved ticket"));
+  const viaDesk = trades.filter((t) => t.paper && isClosed(t) && !t.ruleBreaks.includes("Entry without an approved ticket"));
+  return { trades: viaDesk.length, unapproved: unapproved.length, passed: viaDesk.length >= 10 && unapproved.length === 0 };
+}

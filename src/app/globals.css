@@ -27,11 +27,17 @@ body {
   font-feature-settings: "tnum";
 }
 
+input[type="checkbox"] {
+  accent-color: var(--color-accent);
+  width: 1rem;
+  height: 1rem;
+}
+
 .num {
   font-variant-numeric: tabular-nums;
 }
 
-input, select, textarea {
+input:not([type="checkbox"]):not([type="radio"]), select, textarea {
   background: var(--color-panel-2);
   border: 1px solid var(--color-line);
   border-radius: 0.5rem;

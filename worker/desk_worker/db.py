@@ -123,6 +123,41 @@ class DeskDB:
             (self.user_id, at if error is None else None, error),
         )
 
+    def approved_entry_ids(self) -> set[str] | None:
+        """Broker ids of approved entries; None until the Order desk has been used."""
+        rows = self.conn.execute(
+            "select broker_order_id, approved_at from orders where user_id = %s and kind = 'entry'", (self.user_id,)
+        ).fetchall()
+        if not rows:
+            return None
+        return {r["broker_order_id"] for r in rows if r["approved_at"] is not None and r["broker_order_id"]}
+
+    def open_alerts(self) -> list[dict]:
+        return self.conn.execute(
+            "select id::text, type, symbol, level, time, date::text, note, channel from alerts "
+            "where user_id = %s and fired_at is null",
+            (self.user_id,),
+        ).fetchall()
+
+    def mark_fired(self, alert_id: str, at: datetime, error: str | None) -> bool:
+        """Claims the alert so it rings once, even if two workers overlap."""
+        cur = self.conn.execute(
+            "update alerts set fired_at = %s, error = %s where id = %s and user_id = %s and fired_at is null",
+            (at, error, alert_id, self.user_id),
+        )
+        return cur.rowcount == 1
+
+    def push_subscriptions(self) -> list[dict]:
+        return self.conn.execute("select endpoint, p256dh, auth from push_subscriptions where user_id = %s", (self.user_id,)).fetchall()
+
+    def drop_push(self, endpoints: list[str]) -> None:
+        if endpoints:
+            self.conn.execute("delete from push_subscriptions where user_id = %s and endpoint = any(%s)", (self.user_id, endpoints))
+
+    def notify_email(self) -> str:
+        row = self.conn.execute("select notify_email from settings where user_id = %s", (self.user_id,)).fetchone()
+        return (row or {}).get("notify_email") or ""
+
     def commit(self) -> None:
         self.conn.commit()
 

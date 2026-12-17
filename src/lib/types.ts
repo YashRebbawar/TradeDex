@@ -68,3 +68,66 @@ export type Desk = {
   lastSyncAt: string | null;
   demo: boolean;
 };
+
+export type OrderStatus =
+  | "waiting" // ticket made, waiting for approval
+  | "rejected" // the user said no
+  | "expired" // not approved on its day
+  | "submitting" // approved, being sent
+  | "submitted" // the broker accepted it
+  | "filled"
+  | "canceled"
+  | "failed"; // the broker refused it, or sending failed
+
+export type OrderTicket = {
+  id: string;
+  planId: string | null;
+  kind: "entry" | "flatten" | "cancel";
+  symbol: string;
+  fingerprint: string;
+  payload: import("./desk/risk").Ticket;
+  riskVerdict: "PASS" | "BLOCK" | null;
+  riskReasons: string[];
+  checkedAt: string | null;
+  approvedAt: string | null;
+  brokerOrderId: string | null;
+  brokerStatus: string | null;
+  legs: { id: string; type: string; status: string; price: number | null }[];
+  status: OrderStatus;
+  error: string | null;
+  paper: boolean;
+  createdAt: string;
+};
+
+export type PlanRow = {
+  id: string;
+  symbol: string;
+  date: string;
+  setup: string;
+  entry: number;
+  orHigh: number | null;
+  orLow: number | null;
+  stop: number;
+  stopRule: string;
+  target: number;
+  targetR: number | null;
+  flatBy: string;
+  status: string;
+  createdAt: string;
+};
+
+export type AlertType = "above" | "below" | "stop" | "target" | "pct-move" | "time" | "flat-by" | "opening-bell";
+
+export type AlertRule = {
+  id: string;
+  type: AlertType;
+  symbol: string | null;
+  level: number | null;
+  time: string | null;
+  date: string | null;
+  planId: string | null;
+  note: string;
+  firedAt: string | null;
+  channel: "push" | "email";
+  createdAt: string;
+};

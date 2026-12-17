@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { getDesk } from "@/lib/data";
-import { equityCurve, liveGate, maxDrawdown, ruleBreaks, statsBySetup, summarize } from "@/lib/review";
+import { deskGate, equityCurve, liveGate, maxDrawdown, ruleBreaks, statsBySetup, summarize } from "@/lib/review";
 import { pct, rMultiple, tone, usd } from "@/lib/format";
 import { Empty, LoadingBlock, PageHeader, Panel, Stat } from "@/components/ui";
 import { RChart } from "@/components/r-chart";
@@ -29,6 +29,7 @@ async function Review() {
   const dd = maxDrawdown(curve);
   const breaks = ruleBreaks(desk.trades);
   const gate = liveGate(desk.trades);
+  const desk2 = deskGate(desk.trades);
   const unmeasured = all.trades - all.measured;
 
   return (
@@ -150,6 +151,17 @@ async function Review() {
             ))}
           </ul>
         )}
+      </Panel>
+
+      <Panel title="Gate to Phase 3">
+        <p className="text-sm">
+          <span className="num font-semibold">{desk2.trades}</span> of 10 paper trades closed,{" "}
+          <span className={desk2.unapproved ? "text-loss" : "text-muted"}>
+            {desk2.unapproved} entered without an approved ticket
+          </span>
+          .{" "}
+          {desk2.passed ? <span className="text-gain">Gate passed.</span> : <span className="text-muted">Needs 10, with none unapproved.</span>}
+        </p>
       </Panel>
 
       <Panel title="Gate to live trading">
