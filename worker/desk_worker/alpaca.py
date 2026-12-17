@@ -1,0 +1,109 @@
+"""Alpaca reads for the worker. GET only: the worker never places, changes or cancels orders.
+
+Alpaca keys carry no read-only scope, so the guard lives here: `_get` is the only
+request method and it refuses anything but GET.
+"""
+
+from __future__ import annotations
+
+import time
+from datetime import datetime
+from decimal import Decimal
+
+import requests
+
+from .trade_builder import Fill, Plan, ny_date
+
+PAPER_URL = "https://paper-api.alpaca.markets"
+LIVE_URL = "https://api.alpaca.markets"
+DATA_URL = "https://data.alpaca.markets"
+
+
+class Alpaca:
+    def __init__(self, key_id: str, secret: str, paper: bool = True, feed: str = "iex"):
+        self.base = PAPER_URL if paper else LIVE_URL
+        self.paper = paper
+        self.feed = feed
+        self.s = requests.Session()
+        self.s.headers.update({"APCA-API-KEY-ID": key_id, "APCA-API-SECRET-KEY": secret, "User-Agent": "day-trading-desk-worker"})
+        self._orders: dict[str, dict] = {}
+
+    def _get(self, url: str, params: dict | None = None) -> object:
+        for attempt in range(4):
+            r = self.s.request("GET", url, params=params, timeout=15)
+            if r.status_code == 429 or r.status_code >= 500:
+                time.sleep(2**attempt)
+                continue
+            r.raise_for_status()
+            return r.json()
+        r.raise_for_status()
+        return None
+
+    def fill_activities(self, after: datetime | None) -> list[dict]:
+        """FILL activities after `after`, oldest first, across pages."""
+        out: list[dict] = []
+        params: dict = {"direction": "asc", "page_size": 100}
+        if after:
+            params["after"] = after.isoformat()
+        while True:
+            page = self._get(f"{self.base}/v2/account/activities/FILL", params) or []
+            assert isinstance(page, list)
+            out += page
+            if len(page) < 100:
+                return out
+            params["page_token"] = page[-1]["id"]
+
+    def order(self, order_id: str) -> dict:
+        if order_id not in self._orders:
+            o = self._get(f"{self.base}/v2/orders/{order_id}", {"nested": "true"})
+            assert isinstance(o, dict)
+            self._orders[order_id] = o
+        return self._orders[order_id]
+
+    def latest_prices(self, symbols: list[str]) -> dict[str, tuple[Decimal, str]]:
+        if not symbols:
+            return {}
+        data = self._get(f"{DATA_URL}/v2/stocks/trades/latest", {"symbols": ",".join(sorted(set(symbols))), "feed": self.feed})
+        assert isinstance(data, dict)
+        return {s: (Decimal(str(t["p"])), t["t"]) for s, t in (data.get("trades") or {}).items()}
+
+    # -- turning Alpaca objects into builder inputs ---------------------------
+
+    def leg_of(self, order: dict) -> str:
+        """entry, stop, target or manual, from the order that filled."""
+        if order.get("side") == "buy":
+            return "entry"
+        kind = order.get("type") or order.get("order_type")
+        if kind in ("stop", "stop_limit", "trailing_stop"):
+            return "stop"
+        if kind == "limit" and order.get("parent_order_id"):
+            return "target"
+        return "manual"
+
+    def to_fill(self, a: dict) -> Fill:
+        o = self.order(a["order_id"])
+        return Fill(
+            broker_fill_id=a["id"],
+            broker_order_id=a["order_id"],
+            symbol=a["symbol"],
+            side=a["side"] if a["side"] in ("buy", "sell") else "sell",
+            qty=Decimal(str(a["qty"])),
+            price=Decimal(str(a["price"])),
+            filled_at=datetime.fromisoformat(a["transaction_time"].replace("Z", "+00:00")),
+            leg=self.leg_of(o),
+            paper=self.paper,
+        )
+
+    def implied_plan(self, entry_order_id: str) -> Plan | None:
+        """Stop and target read from a bracket order's legs, for an entry with no saved plan."""
+        o = self.order(entry_order_id)
+        stop = target = None
+        for leg in o.get("legs") or []:
+            if leg.get("stop_price"):
+                stop = Decimal(str(leg["stop_price"]))
+            elif leg.get("limit_price"):
+                target = Decimal(str(leg["limit_price"]))
+        if stop is None:
+            return None
+        submitted = datetime.fromisoformat(o["submitted_at"].replace("Z", "+00:00"))
+        return Plan(None, o["symbol"], ny_date(submitted), "untagged", None, stop, target)

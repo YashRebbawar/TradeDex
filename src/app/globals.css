@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+/* One dark desk theme: trading happens at night in IST. */
+@theme {
+  --color-bg: #0b0d10;
+  --color-panel: #13161b;
+  --color-panel-2: #1a1e25;
+  --color-line: #262b34;
+  --color-ink: #e7eaee;
+  --color-muted: #8b93a1;
+  --color-gain: #3fb67a;
+  --color-loss: #e5605a;
+  --color-warn: #e0a83a;
+  --color-accent: #6aa5ff;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum";
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+input, select, textarea {
+  background: var(--color-panel-2);
+  border: 1px solid var(--color-line);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.65rem;
+  color: var(--color-ink);
+  width: 100%;
+}
+
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
