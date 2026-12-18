@@ -38,6 +38,7 @@ from zoneinfo import ZoneInfo
 from . import events as eventsmod
 from . import gold as goldmod
 from . import news as newsmod
+from . import paper as papermod
 from . import report
 from . import scanner
 from . import watchdog
@@ -206,6 +207,7 @@ class GoldJob:
         self.last15: datetime | None = None
         self.last1h: datetime | None = None
         self.frames: dict = {}
+        self.contexts: dict = {}
 
 
 # One 15-minute request costs 1 credit at any size, and 700 candles also make the hourly and 4-hour candles
@@ -307,10 +309,11 @@ def run_gold(db: DeskDB, job: GoldJob, notifier: Notifier, now: datetime, macro:
         db.commit()
         return None
     win = goldmod.windows(db.gold_windows())
+    rules = db.gold_rules()
     reading = goldmod.read(now, job.c5, job.c15[-40:], macro)
-    new = [_keep(job, reading, win, "5min", now)]
+    new = [_keep(job, reading, win, "5min", now, rules)]
     if fresh15:
-        new += _higher_frames(job, win, now, macro)
+        new += _higher_frames(job, win, now, macro, rules)
     db.save_gold_state(now, credits, reading, None, step)
     db.save_gold_frames(job.frames)
     for s in db.open_gold_signals():
@@ -323,7 +326,11 @@ def run_gold(db: DeskDB, job: GoldJob, notifier: Notifier, now: datetime, macro:
             continue
         if res:
             db.set_gold_outcome(s["id"], *res)
+            _close_paper(db, s, res, job.c5 if tf == "5min" else job.c15, timedelta(minutes=5 if tf == "5min" else 15))
     saved = [(sig, db.save_gold_signal(sig)) for sig in new if sig]
+    for sig, new_id in saved:
+        if new_id:
+            _open_paper(db, new_id, sig, job.contexts.get(sig["timeframe"]) or {}, now, macro)
     db.commit()
     for sig, new_id in saved:
         if not new_id:
@@ -338,32 +345,64 @@ def run_gold(db: DeskDB, job: GoldJob, notifier: Notifier, now: datetime, macro:
     return reading.state
 
 
-def _higher_frames(job: GoldJob, win: dict, now: datetime, macro: eventsmod.Macro | None) -> list[dict | None]:
+def _open_paper(db: DeskDB, signal_id, sig: dict, ctx: dict, now: datetime, macro: eventsmod.Macro | None) -> None:
+    """A paper trade on the simulated Exness Standard account for each saved signal (5-minute only: the
+    $100 account cannot carry the wider 15-minute and 1-hour stops)."""
+    if sig.get("timeframe", "5min") != "5min":
+        return
+    near = False
+    if macro:
+        near = any(w[0] - timedelta(minutes=30) <= now <= w[1] for w in (e.window() for e in macro.events) if w)
+    t = papermod.open_trade(sig, db.paper_balance(papermod.START), ctx, now, near)
+    if t:
+        db.open_paper(signal_id, t)
+    else:
+        log.info("paper account cannot cover the stop on %s: no paper trade", sig["setup"])
+
+
+def _close_paper(db: DeskDB, sig: dict, res: tuple, candles: list, step: timedelta) -> None:
+    t = db.paper_for(sig["id"])
+    if not t:
+        return
+    db.close_paper(t["id"], papermod.close_trade(t, sig, res[0], res[1], res[2], candles, step))
+    db.save_learning({"at": datetime.now(timezone.utc).isoformat(), "groups": papermod.scores(db.closed_paper())})
+
+
+def _higher_frames(job: GoldJob, win: dict, now: datetime, macro: eventsmod.Macro | None, rules: dict | None = None) -> list[dict | None]:
     """Reads the 15-minute frame at each 15-minute close and the 1-hour frame at each hour close."""
     out = []
     fresh = now - timedelta(minutes=15)
     if job.c15 and job.c15[-1].at + timedelta(minutes=15) > fresh:
         h1 = goldmod.aggregate(job.c15, 60, now)
         out.append(_keep(job, goldmod.read(now, job.c15[-goldmod.FRAME_CANDLES:], h1[-40:], macro, goldmod.FRAMES["15min"]),
-                         win, "15min", now))
+                         win, "15min", now, rules))
         if h1 and h1[-1].at + timedelta(hours=1) > fresh and job.last1h != h1[-1].at:
             job.last1h = h1[-1].at
             h4 = goldmod.aggregate(job.c15, 240, now)
             out.append(_keep(job, goldmod.read(now, h1[-goldmod.FRAME_CANDLES:], h4[-40:], macro, goldmod.FRAMES["1h"]),
-                             win, "1h", now))
+                             win, "1h", now, rules))
     return out
 
 
-def _keep(job: GoldJob, reading: goldmod.Reading, win: dict, tf: str, now: datetime) -> dict | None:
+def _keep(job: GoldJob, reading: goldmod.Reading, win: dict, tf: str, now: datetime, rules: dict | None = None) -> dict | None:
     """Records the frame's reading for the page; returns its signal only inside the user's hours for that frame."""
     w = win[tf]
     sig, note = reading.signal, ""
-    if sig and not goldmod.in_window(now, w):
+    ctx = papermod.context(sig, reading, now) if sig else {}
+    why = papermod.blocked(rules, sig, ctx, now) if sig else None
+    if sig and why:
+        note = f" Signal held back by a learned rule: {why}."
+        sig = reading.signal = None
+        reading.state, reading.reason = "watching", reading.reason + note
+        note = ""
+    elif sig and not goldmod.in_window(now, w):
         note = " Signal held back: this timeframe is off." if not w.get("on") else \
             f" Signal held back: outside your hours ({goldmod.window_text(w)})."
         sig = reading.signal = None
         reading.state, reading.reason = "watching", reading.reason + note
         note = ""
+    if sig:
+        job.contexts[tf] = ctx
     job.frames[tf] = {"at": now.isoformat(), "state": reading.state, "reason": reading.reason + note,
                       "price": reading.price, "trend": reading.trend15}
     return sig

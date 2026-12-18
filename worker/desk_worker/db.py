@@ -467,14 +467,54 @@ class DeskDB:
 
     def open_gold_signals(self) -> list[dict]:
         rows = self.conn.execute(
-            "select id, candle_at, timeframe, side, entry, stop, tp1, tp2, tp3 from gold_signals where user_id = %s and outcome = 'open'",
+            "select id, candle_at, timeframe, side, setup, risk, entry, stop, tp1, tp2, tp3 from gold_signals where user_id = %s and outcome = 'open'",
             (self.user_id,),
         ).fetchall()
-        return [{**r, **{k: (None if r[k] is None else float(r[k])) for k in ("entry", "stop", "tp1", "tp2", "tp3")}} for r in rows]
+        return [{**r, **{k: (None if r[k] is None else float(r[k])) for k in ("entry", "stop", "tp1", "tp2", "tp3", "risk")}} for r in rows]
 
     def set_gold_outcome(self, sid, result: str, at: datetime, r: float) -> None:
         self.conn.execute("update gold_signals set outcome = %s, outcome_at = %s, result_r = %s where id = %s and user_id = %s",
                           (result, at, r, sid, self.user_id))
+
+    # Gold paper trading ---------------------------------------------------------------------------
+
+    def gold_rules(self) -> dict | None:
+        row = self.conn.execute("select rules from gold_state where user_id = %s", (self.user_id,)).fetchone()
+        return row["rules"] if row else None
+
+    def paper_balance(self, start: float) -> float:
+        row = self.conn.execute(
+            "select coalesce(sum(pnl_usd), 0) as p from gold_paper_trades where user_id = %s and status = 'closed'",
+            (self.user_id,)).fetchone()
+        return start + float(row["p"])
+
+    def open_paper(self, signal_id, t: dict) -> None:
+        self.conn.execute(
+            """insert into gold_paper_trades (user_id, signal_id, timeframe, side, setup, opened_at, entry, spread, lots,
+                                              risk_usd, balance_before, context)
+               values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) on conflict (signal_id) do nothing""",
+            (self.user_id, signal_id, t["timeframe"], t["side"], t["setup"], t["opened_at"], t["entry"], t["spread"], t["lots"],
+             t["risk_usd"], t["balance_before"], Jsonb(t["context"])))
+
+    def paper_for(self, signal_id) -> dict | None:
+        return self.conn.execute("select * from gold_paper_trades where signal_id = %s and user_id = %s and status = 'open'",
+                                 (signal_id, self.user_id)).fetchone()
+
+    def close_paper(self, trade_id, c: dict) -> None:
+        self.conn.execute(
+            """update gold_paper_trades set status = 'closed', result = %s, closed_at = %s, r = %s, pnl_usd = %s, mae = %s,
+                   mfe = %s, minutes = %s, tags = %s, went_well = %s, went_wrong = %s, learned = %s, lesson_by = %s, lesson_at = %s
+               where id = %s and user_id = %s""",
+            (c["result"], c["closed_at"], c["r"], c["pnl_usd"], c["mae"], c["mfe"], c["minutes"], c["tags"], c["went_well"],
+             c["went_wrong"], c["learned"], c["lesson_by"], c["lesson_at"], trade_id, self.user_id))
+
+    def closed_paper(self) -> list[dict]:
+        return self.conn.execute(
+            "select setup, timeframe, context, pnl_usd, risk_usd from gold_paper_trades where user_id = %s and status = 'closed'",
+            (self.user_id,)).fetchall()
+
+    def save_learning(self, data: dict) -> None:
+        self.conn.execute("update gold_state set learning = %s where user_id = %s", (Jsonb(data), self.user_id))
 
     # Calendars ----------------------------------------------------------------------------------
 
