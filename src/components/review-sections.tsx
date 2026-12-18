@@ -40,7 +40,7 @@ export function WeeklyReportView({ r }: { r: WeeklyReport }) {
     <div className="grid gap-4">
       {r.modes.map((m) => (
         <div key={m.mode} className={m.mode === "live" ? "rounded-md border border-loss/40 p-3" : ""}>
-          {r.modes.length > 1 && <h3 className={`mb-2 text-xs font-semibold uppercase tracking-wide ${m.mode === "live" ? "text-loss" : "text-muted"}`}>{m.mode}</h3>}
+          {r.modes.length > 1 && <h3 className={`mb-2 text-sm font-medium capitalize ${m.mode === "live" ? "text-loss" : "text-muted"}`}>{m.mode}</h3>}
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
             <Stat label="Closed trades" value={m.trades} sub={`${m.wins} won · ${m.losses} lost`} />
             <Stat label="Win rate" value={pct(m.winRate)} />
@@ -137,7 +137,7 @@ export function BreakTrackingView({ rows, weeks }: { rows: BreakRow[]; weeks: st
         {groups.map((g) => (
           <tbody key={g} className="divide-y divide-line">
             <tr>
-              <th colSpan={5} scope="colgroup" className="pt-3 text-left text-xs font-semibold uppercase tracking-wide text-muted">
+              <th colSpan={5} scope="colgroup" className="pt-3 text-left text-sm font-medium text-muted">
                 {BREAK_GROUPS[g]}
               </th>
             </tr>

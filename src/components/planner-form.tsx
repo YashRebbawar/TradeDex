@@ -19,12 +19,21 @@ const n = (v: string) => (v.trim() === "" ? null : Number(v));
 
 function Step({ n: num, title, children, done }: { n: number; title: string; children: React.ReactNode; done?: boolean }) {
   return (
-    <section className="rounded-xl border border-line bg-panel p-4">
-      <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold">
-        <span className={`grid h-6 w-6 place-items-center rounded-full text-xs ${done ? "bg-gain/20 text-gain" : "bg-panel-2 text-muted"}`}>{num}</span>
-        {title}
-      </h2>
-      {children}
+    <section className="relative grid grid-cols-[2rem_1fr] gap-x-3 md:grid-cols-[2.5rem_1fr] md:gap-x-4">
+      {/* The rail joining the steps, from this marker down to the next */}
+      {num < 6 && <span className="absolute bottom-[-1rem] left-4 top-10 w-px bg-line md:left-5" aria-hidden />}
+      <span
+        className={`num relative z-[1] mt-4 grid size-8 place-items-center rounded-full font-display text-sm font-semibold ring-4 ring-bg md:size-10 ${
+          done ? "bg-gain text-bg" : "bg-panel-2 text-muted ring-offset-0"
+        }`}
+        aria-label={done ? `Step ${num}, done` : `Step ${num}`}
+      >
+        {done ? "✓" : num}
+      </span>
+      <div className="rounded-2xl border border-line/80 bg-panel/85 p-5 shadow-[inset_0_1px_0_rgb(255_255_255/0.035)]">
+        <h2 className="section-label mb-4">{title}</h2>
+        {children}
+      </div>
     </section>
   );
 }

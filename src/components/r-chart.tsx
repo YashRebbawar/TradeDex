@@ -52,14 +52,14 @@ export function RChart({ points, kind, title }: { points: Point[]; kind: "line" 
       >
         {ticks.map((v) => (
           <g key={v}>
-            <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="var(--color-line)" strokeWidth={1} />
+            <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="var(--color-line)" strokeWidth={1} strokeDasharray="2 4" />
             <text x={pad.l - 6} y={y(v) + 4} textAnchor="end" fontSize={10} fill="var(--color-muted)">
               {v.toFixed(1)}R
             </text>
           </g>
         ))}
         <line x1={pad.l} x2={W - pad.r} y1={y(0)} y2={y(0)} stroke="var(--color-muted)" strokeWidth={1} />
-        {kind === "area" && <path d={area} fill={color} fillOpacity={0.25} />}
+        {kind === "area" && <path d={area} fill={color} fillOpacity={0.12} />}
         <path d={path} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
         <text x={pad.l} y={H - 6} fontSize={10} fill="var(--color-muted)">
           {points[0].label}

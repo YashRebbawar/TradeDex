@@ -1,18 +1,40 @@
 import { rMultiple, tone, usd } from "@/lib/format";
 
-export function PageHeader({ title, children }: { title: string; children?: React.ReactNode }) {
+/** What each page is for: one plain sentence under the title. */
+const ABOUT: Record<string, string> = {
+  Today: "Your open trades, today's limits and where the session stands.",
+  Scanner: "Setups the worker found before the open and after the first minutes.",
+  "Watchlist and news": "Names you follow, with news and earnings dates.",
+  Planner: "Build one trade: entry, stop, target, odds and size, before anything is sent.",
+  "Order desk": "Tickets waiting for your yes, and orders at the broker.",
+  Journal: "Every trade, with what you planned and what happened.",
+  Review: "How your trading is going, week by week and setup by setup.",
+  Alerts: "Price, stop and time alerts, and where they reach you.",
+  Settings: "Your budget, limits, time rules and how the desk is running.",
+};
+
+export function PageHeader({ title, children, about }: { title: string; children?: React.ReactNode; about?: string }) {
+  const line = about ?? ABOUT[title];
   return (
-    <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
-      <h1 className="text-xl font-semibold">{title}</h1>
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <div className="min-w-0">
+        <h1 className="font-display text-[2rem] font-semibold leading-none tracking-tight md:text-[2.4rem]">{title}</h1>
+        {line && <p className="mt-2 max-w-[60ch] text-sm text-muted">{line}</p>}
+      </div>
       {children}
     </header>
   );
 }
 
-export function Panel({ title, children, className = "" }: { title?: string; children: React.ReactNode; className?: string }) {
+export function Panel({ title, children, className = "", aside }: { title?: string; children: React.ReactNode; className?: string; aside?: React.ReactNode }) {
   return (
-    <section className={`rounded-xl border border-line bg-panel p-4 ${className}`}>
-      {title && <h2 className="mb-3 text-xs font-medium uppercase tracking-wide text-muted">{title}</h2>}
+    <section className={`rounded-2xl border border-line/80 bg-panel/85 p-5 shadow-[inset_0_1px_0_rgb(255_255_255/0.035)] ${className}`}>
+      {(title || aside) && (
+        <div className="mb-4 flex items-center justify-between gap-3">
+          {title && <h2 className="section-label">{title}</h2>}
+          {aside}
+        </div>
+      )}
       {children}
     </section>
   );
@@ -22,8 +44,8 @@ export function Stat({ label, value, sub, className = "" }: { label: string; val
   return (
     <div className={className}>
       <div className="text-xs text-muted">{label}</div>
-      <div className="num text-lg font-semibold">{value}</div>
-      {sub && <div className="text-xs text-muted">{sub}</div>}
+      <div className="num mt-0.5 font-display text-2xl font-semibold tracking-tight">{value}</div>
+      {sub && <div className="mt-0.5 text-xs text-muted">{sub}</div>}
     </div>
   );
 }
@@ -50,7 +72,7 @@ export function Meter({ used, limit, label, format }: { used: number; limit: num
         </span>
       </div>
       <div
-        className="mt-1.5 h-1.5 rounded-full bg-panel-2"
+        className="mt-2 h-2 rounded-full bg-panel-2 ring-1 ring-line/60 ring-inset"
         role="meter"
         aria-label={label}
         aria-valuemin={0}
@@ -64,9 +86,9 @@ export function Meter({ used, limit, label, format }: { used: number; limit: num
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="py-6 text-center text-sm text-muted">{children}</p>;
+  return <p className="rounded-xl border border-dashed border-line px-4 py-7 text-center text-sm text-muted">{children}</p>;
 }
 
 export function LoadingBlock() {
-  return <div className="h-40 animate-pulse rounded-xl border border-line bg-panel" aria-label="Loading" />;
+  return <div className="h-40 animate-pulse rounded-2xl border border-line bg-panel/70" aria-label="Loading" />;
 }

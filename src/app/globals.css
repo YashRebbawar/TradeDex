@@ -1,19 +1,24 @@
 @import "tailwindcss";
 
-/* One dark desk theme: trading happens at night in IST. */
+/*
+  Night shift: the US session runs through the Indian night (20:00–02:30 IST).
+  A midnight-blue desk, paper-white type, moonlight violet for actions.
+  Green, red and amber stay reserved for gains, losses and warnings.
+*/
 @theme {
-  --color-bg: #0b0d10;
-  --color-panel: #13161b;
-  --color-panel-2: #1a1e25;
-  --color-line: #262b34;
-  --color-ink: #e7eaee;
-  --color-muted: #8b93a1;
-  --color-gain: #3fb67a;
-  --color-loss: #e5605a;
-  --color-warn: #e0a83a;
-  --color-accent: #6aa5ff;
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --color-bg: #0d1220;
+  --color-panel: #141b2d;
+  --color-panel-2: #1b2438;
+  --color-line: #273149;
+  --color-ink: #ece8df;
+  --color-muted: #8c95aa;
+  --color-gain: #3ccb8e;
+  --color-loss: #ff6b6b;
+  --color-warn: #f2b84b;
+  --color-accent: #a99bff;
+  --font-sans: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-bricolage), var(--font-plex), ui-sans-serif, sans-serif;
+  --font-mono: ui-monospace, monospace;
 }
 
 html {
@@ -21,10 +26,30 @@ html {
 }
 
 body {
-  background: var(--color-bg);
+  background-color: var(--color-bg);
+  /* A faint horizon glow at the top of the page: the only decoration on the desk. */
+  background-image:
+    radial-gradient(60rem 22rem at 70% -8rem, color-mix(in oklab, var(--color-accent) 9%, transparent), transparent 70%),
+    radial-gradient(40rem 18rem at 10% -6rem, color-mix(in oklab, #4f7dff 7%, transparent), transparent 70%);
+  background-repeat: no-repeat;
   color: var(--color-ink);
   font-family: var(--font-sans);
   font-feature-settings: "tnum";
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, .font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+/* Section headings inside panels: sentence case, quiet but legible. */
+.section-label {
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--color-ink);
 }
 
 input[type="checkbox"] {
@@ -38,15 +63,39 @@ input[type="checkbox"] {
 }
 
 input:not([type="checkbox"]):not([type="radio"]), select, textarea {
-  background: var(--color-panel-2);
+  background: color-mix(in oklab, var(--color-bg) 55%, var(--color-panel-2));
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
-  padding: 0.5rem 0.65rem;
+  border-radius: 0.625rem;
+  padding: 0.55rem 0.7rem;
   color: var(--color-ink);
   width: 100%;
+  transition: border-color 120ms ease;
 }
 
-input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible {
+input:not([type="checkbox"]):not([type="radio"]):hover, select:hover, textarea:hover {
+  border-color: color-mix(in oklab, var(--color-line) 60%, var(--color-muted));
+}
+
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visible {
   outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--color-accent) 40%, transparent);
+}
+
+/* The "now" marker on the session timeline breathes slowly; still when motion is reduced. */
+@keyframes now-glow {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-accent) 55%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in oklab, var(--color-accent) 0%, transparent); }
+}
+
+.now-dot {
+  animation: now-glow 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .now-dot { animation: none; }
+  * { transition-duration: 0ms !important; }
 }

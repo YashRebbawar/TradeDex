@@ -64,7 +64,7 @@ export function HealthPanel({ health: h, now }: { health: Health; now: Date }) {
       </dl>
 
       <div>
-        <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted">Open problems</h3>
+        <h3 className="mb-1 section-label">Open problems</h3>
         {h.open.length === 0 ? (
           <p className="text-sm text-gain">None.</p>
         ) : (
@@ -87,7 +87,7 @@ export function HealthPanel({ health: h, now }: { health: Health; now: Date }) {
       </div>
 
       <div className="grid gap-2">
-        <h3 className="text-xs font-medium uppercase tracking-wide text-muted">How it reaches you</h3>
+        <h3 className="section-label">How it reaches you</h3>
         <p className="text-xs text-muted">
           The worker sends a push (and an email for anything critical) when sync fails for 10 minutes, the broker and the desk disagree on a
           position, or a position is still open after flat-by. If the worker itself stops during market hours, Supabase notices within 5 minutes

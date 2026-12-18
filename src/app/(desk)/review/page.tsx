@@ -155,7 +155,7 @@ async function Review({ searchParams }: { searchParams: PageProps<"/review">["se
                 detail: `${p.at.slice(0, 10)} · ${p.symbol} ${rMultiple(p.r)}`,
               }))}
             />
-            <h3 className="mb-1 mt-4 text-xs font-medium uppercase tracking-wide text-muted">Drawdown from the peak</h3>
+            <h3 className="mb-1 mt-4 section-label">Drawdown from the peak</h3>
             <RChart
               kind="area"
               title={`Drawdown from the running peak, deepest ${rMultiple(dd)}`}

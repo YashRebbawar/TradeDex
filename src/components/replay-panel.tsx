@@ -17,7 +17,7 @@ export function ReplayView({ r }: { r: Replay }) {
   const h = r.history;
   return (
     <div className="grid gap-3 text-sm">
-      <p className="text-xs font-semibold tracking-wide text-warn uppercase">
+      <p className="text-sm font-medium text-warn">
         Simulation, not a prediction{r.demoData ? " · demo data, made up" : ""}
       </p>
       <div>

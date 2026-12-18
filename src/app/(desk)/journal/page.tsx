@@ -99,45 +99,63 @@ async function Journal({ filter, query }: { filter: JournalFilter; query: string
         </form>
       </Panel>
 
-      <p className="mb-3 text-sm text-muted">
-        {trades.length} trades · {s.trades} closed · win rate {pct(s.winRate)} · average{" "}
-        <span className={tone(s.avgR)}>{rMultiple(s.avgR)}</span> · total <span className={tone(s.totalR)}>{rMultiple(s.totalR)}</span> ·{" "}
-        {gate.reviewed} of {GATE_REVIEWED} paper trades reviewed for the live gate
-      </p>
+      <dl className="mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line/80 bg-line/60 sm:grid-cols-5">
+        {[
+          ["Trades", `${trades.length}`, `${s.trades} closed`, ""],
+          ["Win rate", pct(s.winRate), "", ""],
+          ["Average", rMultiple(s.avgR), "per closed trade", tone(s.avgR)],
+          ["Total", rMultiple(s.totalR), "", tone(s.totalR)],
+          ["Reviewed", `${gate.reviewed} of ${GATE_REVIEWED}`, "for the live gate", ""],
+        ].map(([k, v, sub, cls]) => (
+          <div key={k} className="bg-panel/90 px-4 py-3">
+            <dt className="text-xs text-muted">{k}</dt>
+            <dd className={`num mt-0.5 font-display text-xl font-semibold ${cls}`}>{v}</dd>
+            {sub && <dd className="text-[11px] text-muted">{sub}</dd>}
+          </div>
+        ))}
+      </dl>
 
       {trades.length === 0 ? (
         <Panel>
           <Empty>No trades match. Fills from the broker appear here within a minute of the worker&apos;s sync.</Empty>
         </Panel>
       ) : (
-        <ul className="grid gap-2">
+        <ul className="divide-y divide-line/70 overflow-hidden rounded-2xl border border-line/80 bg-panel/85">
           {trades.map((t) => {
             const inSlip = entrySlippage(t);
             const outSlip = exitSlippage(t);
             return (
               <li key={t.id}>
-                <details className="group rounded-xl border border-line bg-panel">
-                  <summary className="grid cursor-pointer list-none grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 p-3 sm:grid-cols-[6rem_1fr_auto_auto]">
+                <details className="group">
+                  <summary
+                    className={`relative grid cursor-pointer list-none grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 py-3 pl-5 pr-4 transition-colors hover:bg-panel-2/50 group-open:bg-panel-2/40 sm:grid-cols-[6.5rem_1fr_auto_auto]`}
+                  >
+                    <span
+                      aria-hidden
+                      className={`absolute inset-y-2 left-0 w-[3px] rounded-r-full ${
+                        t.exitPrice === null ? "bg-accent" : (t.resultR ?? t.resultUsd ?? 0) > 0 ? "bg-gain" : (t.resultR ?? t.resultUsd ?? 0) < 0 ? "bg-loss" : "bg-muted"
+                      }`}
+                    />
                     <span className="num text-xs text-muted sm:text-sm">{t.date}</span>
                     <span className="col-start-1 row-start-2 sm:col-start-2 sm:row-start-1">
-                      <span className="font-semibold">{t.symbol}</span>{" "}
+                      <span className="font-display text-base font-semibold">{t.symbol}</span>{" "}
                       <span className="text-sm text-muted">{t.setup}</span>
-                      {!t.paper && <span className="ml-2 rounded bg-loss px-1.5 py-0.5 text-[11px] font-semibold text-bg">LIVE</span>}
+                      {!t.paper && <span className="ml-2 rounded-full bg-loss px-2 py-0.5 text-[11px] font-semibold text-bg">Live</span>}
                       {t.ruleBreaks.length > 0 && (
-                        <span className="ml-2 rounded bg-loss/15 px-1.5 py-0.5 text-[11px] text-loss">rule break</span>
+                        <span className="ml-2 rounded-full bg-loss/12 px-2 py-0.5 text-[11px] text-loss">Rule break</span>
                       )}
-                      {t.reviewedAt && <span className="ml-2 rounded bg-panel-2 px-1.5 py-0.5 text-[11px] text-muted">reviewed</span>}
+                      {t.reviewedAt && <span className="ml-2 rounded-full bg-panel-2 px-2 py-0.5 text-[11px] text-muted">Reviewed</span>}
                     </span>
                     <span className="hidden text-sm text-muted sm:inline">
                       {t.exitPrice === null
                         ? `since ${formatIn(new Date(t.enteredAt), NY)} ET`
-                        : `${t.exitReason} · ${holdTime(t.enteredAt, t.exitedAt)}`}
+                        : `${t.exitReason}, held ${holdTime(t.enteredAt, t.exitedAt)}`}
                     </span>
                     <span className="row-span-2 text-right sm:row-span-1">
                       {t.exitPrice === null ? <span className="text-sm text-accent">open</span> : <Result r={t.resultR} usd={t.resultUsd} />}
                     </span>
                   </summary>
-                  <div className="grid gap-4 border-t border-line p-3 md:grid-cols-2">
+                  <div className="grid gap-4 border-t border-line/70 bg-bg/30 px-5 py-4 md:grid-cols-2">
                     <dl className="num grid grid-cols-3 gap-x-3 gap-y-2 text-sm">
                       {[
                         ["Shares", String(t.qty)],

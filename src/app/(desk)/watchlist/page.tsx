@@ -76,7 +76,7 @@ async function WatchlistContent() {
                   <span className="text-lg font-semibold">{w.symbol}</span>
                   {w.setupTag && <span className="text-xs text-muted">{w.setupTag} · from the scanner</span>}
                   {move !== null && Math.abs(move) >= MOVE_PCT && (
-                    <span className="rounded bg-warn/15 px-1.5 text-[11px] font-semibold text-warn uppercase">Moving</span>
+                    <span className="rounded-full bg-warn/15 px-2 text-[11px] font-medium text-warn">Moving</span>
                   )}
                 </h2>
                 <div className="flex items-center gap-2">
@@ -131,13 +131,13 @@ function NewsList({ items }: { items: NewsItem[] }) {
   return (
     <div className="mt-3 border-t border-line pt-3">
       <div className="mb-1 flex items-center justify-between">
-        <h3 className="text-xs font-medium tracking-wide text-muted uppercase">News, newest first</h3>
+        <h3 className="section-label">News, newest first</h3>
         <MarkSeen ids={unseen} />
       </div>
       <ul className="grid gap-2">
         {items.slice(0, 8).map((n) => (
           <li key={n.id} className="text-sm">
-            {!n.seen && <span className="mr-1 rounded bg-accent/15 px-1 text-[10px] font-semibold text-accent uppercase">new</span>}
+            {!n.seen && <span className="mr-1 rounded-full bg-accent/15 px-1.5 text-[10px] font-medium text-accent">new</span>}
             {n.important && <span className="mr-1 font-bold text-warn">!</span>}
             <a href={n.url} target="_blank" rel="noreferrer" className="underline decoration-line underline-offset-2 hover:decoration-ink">
               {n.title}

@@ -77,7 +77,7 @@ async function Desk() {
       )}
 
       <section aria-labelledby="waiting-h">
-        <h2 id="waiting-h" className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
+        <h2 id="waiting-h" className="mb-2 section-label">
           Waiting for approval ({waiting.length})
         </h2>
         {waiting.length === 0 ? (
@@ -126,7 +126,7 @@ async function Desk() {
               <li key={o.id} className="grid gap-1 py-3 text-sm">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <span>{describe(o.payload)}</span>
-                  <span className={`text-xs font-semibold uppercase ${STATUS_TONE[o.status] ?? ""}`}>{o.status}</span>
+                  <span className={`rounded-full bg-panel-2 px-2 py-0.5 text-xs font-medium capitalize ${STATUS_TONE[o.status] ?? ""}`}>{o.status}</span>
                 </div>
                 <div className="num flex flex-wrap gap-x-4 text-xs text-muted">
                   <span>Made {formatIn(new Date(o.createdAt), NY, true)} ET</span>

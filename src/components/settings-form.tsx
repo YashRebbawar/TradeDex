@@ -39,7 +39,7 @@ export function SettingsForm({ settings: s }: { settings: Settings }) {
   return (
     <form action={action} className="grid gap-6">
       <fieldset className="grid gap-4 sm:grid-cols-3">
-        <legend className="mb-3 text-xs font-medium uppercase tracking-wide text-muted">Budget and limits</legend>
+        <legend className="mb-3 section-label">Budget and limits</legend>
         <Field name="budget" label="Budget ($)" step="0.01" value={s.budget} errors={e} />
         <Field name="cashBufferPct" label="Cash buffer (%)" step="0.1" value={s.cashBufferPct} errors={e} hint="Kept out of every position" />
         <Field name="maxLossPerTrade" label="Max loss per trade ($)" step="0.01" value={s.maxLossPerTrade} errors={e} />
@@ -49,14 +49,14 @@ export function SettingsForm({ settings: s }: { settings: Settings }) {
       </fieldset>
 
       <fieldset className="grid gap-4 sm:grid-cols-3">
-        <legend className="mb-3 text-xs font-medium uppercase tracking-wide text-muted">Time rules (New York time)</legend>
+        <legend className="mb-3 section-label">Time rules (New York time)</legend>
         <Field name="entryWindowStart" label="Entry window opens" type="time" value={s.entryWindowStart} errors={e} />
         <Field name="entryWindowEnd" label="Entry window closes" type="time" value={s.entryWindowEnd} errors={e} />
         <Field name="flatBy" label="Flat by" type="time" value={s.flatBy} errors={e} hint="Every day trade is closed by then" />
       </fieldset>
 
       <fieldset className="grid gap-4 sm:grid-cols-3">
-        <legend className="mb-3 text-xs font-medium uppercase tracking-wide text-muted">Blocked and notifications</legend>
+        <legend className="mb-3 section-label">Blocked and notifications</legend>
         <label className="grid content-start gap-1 text-xs text-muted sm:col-span-3">
           Blocked tickers
           <input name="blocked" defaultValue={s.blocked.join(", ")} placeholder="GME, AMC" className="text-sm" aria-invalid={e?.blocked ? true : undefined} />
