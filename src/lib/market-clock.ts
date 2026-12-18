@@ -1,8 +1,8 @@
 // NYSE session clock, in New York time with IST alongside.
 //
-// Holidays and early closes are a fixed list so the clock works with no network.
-// Check them each year against the NYSE calendar (or Alpaca's /v2/calendar,
-// which the worker can read) before relying on them.
+// Holidays and early closes come from Alpaca's /v2/calendar when the server can read it
+// (see lib/market/calendar.ts, which passes it to setMarketCalendar here and in the browser).
+// The fixed lists below are the fallback for dates outside that calendar or with no network.
 
 export const NY = "America/New_York";
 export const IST = "Asia/Kolkata";
@@ -18,6 +18,20 @@ const HOLIDAYS = new Set([
 
 /** Days the market closes at 13:00 New York time. */
 const EARLY_CLOSES = new Set(["2026-11-27", "2026-12-24", "2027-11-26"]);
+
+/** Holidays and early closes for the dates `start`..`end`, from the broker's calendar. */
+export type MarketCalendar = { start: string; end: string; holidays: string[]; earlyCloses: string[] };
+
+let calendar: { start: string; end: string; holidays: Set<string>; earlyCloses: Set<string> } | null = null;
+
+/** Uses the broker's calendar for the dates it covers. Pass null to go back to the fixed lists. */
+export function setMarketCalendar(c: MarketCalendar | null): void {
+  calendar = c && { start: c.start, end: c.end, holidays: new Set(c.holidays), earlyCloses: new Set(c.earlyCloses) };
+}
+
+const covered = (date: string) => calendar !== null && date >= calendar.start && date <= calendar.end;
+const isHoliday = (date: string) => (covered(date) ? calendar!.holidays.has(date) : HOLIDAYS.has(date));
+const isEarlyClose = (date: string) => (covered(date) ? calendar!.earlyCloses.has(date) : EARLY_CLOSES.has(date));
 
 const OPEN_MIN = 9 * 60 + 30;
 const CLOSE_MIN = 16 * 60;
@@ -69,11 +83,11 @@ export function nyTimeToDate(date: string, minutes: number): Date {
 export function isTradingDay(date: string): boolean {
   const [y, m, d] = date.split("-").map(Number);
   const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-  return weekday !== 0 && weekday !== 6 && !HOLIDAYS.has(date);
+  return weekday !== 0 && weekday !== 6 && !isHoliday(date);
 }
 
 export function closeMinutes(date: string): number {
-  return EARLY_CLOSES.has(date) ? EARLY_CLOSE_MIN : CLOSE_MIN;
+  return isEarlyClose(date) ? EARLY_CLOSE_MIN : CLOSE_MIN;
 }
 
 function addDays(date: string, n: number): string {
@@ -115,8 +129,8 @@ export function marketClock(now: Date): MarketClock {
     nyDate: date,
     nextOpen: nyTimeToDate(openDay, OPEN_MIN),
     nextClose: nyTimeToDate(open ? date : nextDay, closeMinutes(open ? date : nextDay)),
-    earlyClose: EARLY_CLOSES.has(date),
-    holiday: HOLIDAYS.has(date),
+    earlyClose: isEarlyClose(date),
+    holiday: isHoliday(date),
   };
 }
 

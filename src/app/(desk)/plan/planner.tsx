@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { plannerContext } from "@/lib/desk/tickets";
 import { PlannerForm, type PlannerPrefill, type SymbolContext } from "@/components/planner-form";
 import { listNews, listWatchlist } from "@/lib/data/scan";
+import { ImportPlan } from "@/components/import-plan";
 
 type Search = Record<string, string | string[] | undefined>;
 
@@ -16,6 +17,10 @@ function prefillFrom(q: Search): PlannerPrefill {
     orLow: num(q.orLow),
     entry: num(q.entry),
     entryType,
+    stop: num(q.stop),
+    target: num(q.target),
+    flatBy: typeof q.flatBy === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(q.flatBy) ? q.flatBy : undefined,
+    fromPlan: typeof q.fromPlan === "string" && /^[0-9a-f-]{36}$/i.test(q.fromPlan) ? q.fromPlan : undefined,
   };
 }
 
@@ -39,6 +44,16 @@ export async function Planner({ symbol, search = {} }: { symbol: string; search?
         <p className="mb-4 rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">
           No Alpaca paper keys on the server: you can plan, but tickets cannot be sent and the range and replay cannot be loaded.
         </p>
+      )}
+      {search.imported === "1" ? (
+        <p role="status" className="mb-4 rounded-md border border-gain/30 bg-gain/10 px-3 py-2 text-sm text-gain">
+          Plan saved. A trade you place with your skills for {symbol} will now show its setup, stop and target in the Journal. To have the desk
+          send it instead, check the ticket below and send it.
+        </p>
+      ) : (
+        <div className="mb-4">
+          <ImportPlan />
+        </div>
       )}
       <PlannerForm initialSymbol={symbol} settings={desk.settings} day={day} brokerKind={brokerKind} prefill={prefillFrom(search)} context={context} today={nyDate} />
     </>

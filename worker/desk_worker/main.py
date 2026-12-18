@@ -225,6 +225,21 @@ def keep_awake(minutes: int = 3) -> None:
         log.warning("keep-awake renewal failed")
 
 
+CALENDAR_EVERY = timedelta(hours=12)
+
+
+def refresh_calendar(broker: Alpaca, now: datetime) -> None:
+    """Holidays and early closes from Alpaca, so scans follow the real exchange calendar.
+    If Alpaca cannot be read, the scanner keeps its fixed lists."""
+    today = now.astimezone(NY).date()
+    start, end = today - timedelta(days=10), today + timedelta(days=400)
+    try:
+        cal = scanner.use_calendar(broker.calendar(start, end), start, end)
+        log.info("market calendar to %s", cal.end if cal else "none (fixed lists)")
+    except Exception as e:
+        log.warning("market calendar not read, using the fixed lists: %s", e)
+
+
 def active(now: datetime) -> bool:
     ny = now.astimezone(NY)
     return ny.weekday() < 5 and ACTIVE_FROM <= ny.time() <= ACTIVE_TO
@@ -254,6 +269,9 @@ def main() -> int:
     notifier = Notifier(env.get("VAPID_PRIVATE_KEY"), env.get("VAPID_SUBJECT"), env.get("RESEND_API_KEY"), env.get("ALERT_EMAIL_FROM"))
 
     sec: dict = {}
+    calendar_at: datetime | None = None
+    if args.scan:
+        refresh_calendar(broker, datetime.now(timezone.utc))
     if args.report:
         now = datetime.now(timezone.utc)
         if args.report == "last":
@@ -291,6 +309,9 @@ def main() -> int:
             now = datetime.now(timezone.utc)
             if not args.once and (active(now) or report.report_due(now, db.last_weekly_report(), IST)):
                 keep_awake()
+            if not args.once and active(now) and (calendar_at is None or now - calendar_at >= CALENDAR_EVERY):
+                refresh_calendar(broker, now)
+                calendar_at = now
             if not args.once and active(now):
                 for job, fn in (("scan", lambda: run_scans(db, broker, now)),
                                 ("news", lambda: news_due(now, db.last_news_check()) and check_news(db, broker, sec, now))):

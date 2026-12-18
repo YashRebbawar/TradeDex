@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import Link from "next/link";
+import { LiveRefresh } from "@/components/live-refresh";
 import type { OrderTicket, PlanRow } from "@/lib/types";
 import { listPlans } from "@/lib/data/desk";
 import { ReplayView } from "@/components/replay-panel";
@@ -22,6 +23,7 @@ export default function OrdersPage() {
   return (
     <>
       <PageHeader title="Order desk">
+        <LiveRefresh />
         <Link href="/plan" className="rounded-md border border-line px-3 py-1.5 text-sm hover:bg-panel-2">
           New plan
         </Link>

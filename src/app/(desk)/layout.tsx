@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { BottomNav, BottomNavFor, SideNav, SideNavFor } from "@/components/nav";
 import { isDemo } from "@/lib/data";
 import { LiveBanner } from "@/components/live-banner";
+import { CalendarSync } from "@/components/calendar-sync";
 
 export default function DeskLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -13,6 +14,9 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
       <div className="flex min-w-0 flex-1 flex-col">
         <Suspense fallback={null}>
           <LiveBanner />
+        </Suspense>
+        <Suspense fallback={null}>
+          <CalendarSync />
         </Suspense>
         {isDemo() && (
           <div role="note" className="border-b border-warn/30 bg-warn/10 px-4 py-2 text-xs text-warn">

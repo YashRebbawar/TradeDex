@@ -39,7 +39,18 @@ function Num({ label, name, value, onChange, step = "0.01", hint }: { label: str
   );
 }
 
-export type PlannerPrefill = { setup?: string; orHigh?: string; orLow?: string; entry?: string; entryType?: EntryType };
+export type PlannerPrefill = {
+  setup?: string;
+  orHigh?: string;
+  orLow?: string;
+  entry?: string;
+  entryType?: EntryType;
+  stop?: string;
+  target?: string;
+  flatBy?: string;
+  /** An imported skill plan this ticket replaces: it is retired once the desk's own plan is saved. */
+  fromPlan?: string;
+};
 export type SymbolContext = { earnings: string | null; news: { title: string; url: string; tags: string[]; publishedAt: string; important: boolean }[] };
 
 export function PlannerForm({
@@ -68,14 +79,14 @@ export function PlannerForm({
   const [orLow, setOrLow] = useState(prefill.orLow ?? "");
   const [entry, setEntry] = useState(prefill.entry ?? "");
   const [entryType, setEntryType] = useState<EntryType>(prefill.entryType ?? "stop_limit");
-  const [stopRule, setStopRule] = useState<StopRule>("range-midpoint");
-  const [stopPrice, setStopPrice] = useState("");
+  const [stopRule, setStopRule] = useState<StopRule>(prefill.stop ? "price" : "range-midpoint");
+  const [stopPrice, setStopPrice] = useState(prefill.stop ?? "");
   const [stopPercent, setStopPercent] = useState("1");
   const [atr, setAtr] = useState("");
   const [atrMultiple, setAtrMultiple] = useState("1");
-  const [targetRule, setTargetRule] = useState<TargetRule>("2R");
-  const [targetPrice, setTargetPrice] = useState("");
-  const [flatBy, setFlatBy] = useState(settings.flatBy);
+  const [targetRule, setTargetRule] = useState<TargetRule>(prefill.target ? "price" : "2R");
+  const [targetPrice, setTargetPrice] = useState(prefill.target ?? "");
+  const [flatBy, setFlatBy] = useState(prefill.flatBy && prefill.flatBy < settings.flatBy ? prefill.flatBy : settings.flatBy);
   const [alerts, setAlerts] = useState(true);
   const [rangeMsg, setRangeMsg] = useState("");
   const [loading, startLoading] = useTransition();
@@ -132,6 +143,7 @@ export function PlannerForm({
   const v = built?.verdict;
   return (
     <form ref={formRef} action={send} className="grid gap-4">
+      {prefill.fromPlan && <input type="hidden" name="fromPlan" value={prefill.fromPlan} />}
       <Step n={1} title="Setup and entry" done={!!built?.ticket}>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <label className="grid gap-1 text-xs text-muted">

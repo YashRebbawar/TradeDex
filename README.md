@@ -42,6 +42,12 @@ Phase 5 (running it for real):
 - **Hosting on a Sprite** (`deploy/sprite/`): the web app and the worker as two services on one small machine, behind the Sprite's own sign-in. Secrets go in through a one-time setup form on the Sprite's URL, into a file only the services read (mode 600); web-push keys are made on the machine. The worker finds your user by the sign-in email and creates your Settings row
 - Migration `0005_lock_trigger_functions.sql`: the audit and live-gate trigger functions can no longer be called over the API (clears Supabase's security advisor)
 
+Phase 6 (the known gaps):
+
+- **Live updates** on Today and the Order desk: when the worker records a fill, a trade, an order or an alert, Supabase Realtime tells the browser and the page reloads its data (a "Live" dot shows the connection). Realtime keeps row-level security, so a session hears only its own rows. Migration `0006_realtime.sql` adds the tables to Realtime
+- **Plans from your trader skills**: on the Planner, **Import a plan from your trader skills** takes the `trader/plan.json` that trader-exit writes (paste it or pick the file). The desk checks it with its own rules (stop below entry, target above, the earlier flat-by of the two, no older than 30 days) and saves it as a waiting plan. A trade you then place with trader-broker gets that setup, stop and target in the Journal. The Planner opens filled in; if you send the ticket from the desk instead, the imported plan is retired so fills match one plan only. Nothing is sent to the broker by the import
+- **Market calendar from Alpaca**: holidays and early closes come from Alpaca's `/v2/calendar` (read at most twice a day by the web app and the worker), for the clock, risk checks, tickets and scans. The fixed lists are kept only as the fallback when Alpaca cannot be read or for dates its calendar does not cover yet
+
 ## Try it in demo mode
 
 ```bash
@@ -53,7 +59,7 @@ Open http://localhost:3000. With no Supabase settings the app runs on in-memory 
 
 ## Set up for real
 
-1. **Supabase**: create a project, then run `supabase/migrations/0001_schema.sql`, `0002_phase2_orders_alerts.sql`, `0003_phase3_scanner_news.sql`, `0004_phase4_review_live.sql` and `0005_lock_trigger_functions.sql`, in that order (SQL editor or `supabase db push`). In Auth settings turn off sign-ups, create your user, enable TOTP MFA, and set the session time-box to 12 hours.
+1. **Supabase**: create a project, then run `supabase/migrations/0001_schema.sql`, `0002_phase2_orders_alerts.sql`, `0003_phase3_scanner_news.sql`, `0004_phase4_review_live.sql`, `0005_lock_trigger_functions.sql` and `0006_realtime.sql`, in that order (SQL editor or `supabase db push`). In Auth settings turn off sign-ups, create your user, enable TOTP MFA, and set the session time-box to 12 hours.
 2. **Web app**: copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `ALLOWED_EMAIL`. For Phase 2 add:
    - `SUPABASE_SERVICE_ROLE_KEY`: the server writes orders with it; the browser can only read them
    - `ALPACA_PAPER_KEY_ID` and `ALPACA_PAPER_SECRET_KEY`: your Alpaca **paper** keys. The app's broker client talks only to `paper-api.alpaca.markets`
@@ -111,7 +117,7 @@ cd worker && pip install -r requirements-dev.txt && python -m pytest   # trade b
 ## Not done yet, and known limits
 
 - **Passkeys.** The plan asks for passkey or TOTP; this build has TOTP (set it up in Settings). Add passkeys when Supabase Auth supports them for your project.
-- **Holiday list.** NYSE holidays and early closes for 2026–2027 are a fixed list in `src/lib/market-clock.ts`. Check them against the NYSE calendar each year.
+- **Holiday fallback.** If Alpaca's calendar cannot be read, the clock falls back to the fixed 2026–2027 list in `src/lib/market-clock.ts` (and `worker/desk_worker/scanner.py`). Extend it for 2028.
 - **The Phase 2 gate is not met yet.** It needs 10 real paper trades placed through the Order desk; Review tracks it. The Phase 1 gate (every fill in the Journal within a minute) also has to be checked against your Alpaca paper account.
 - **The live gate is not met, by design.** It needs 40 reviewed paper trades over at least a month with an average above 0R. Nothing in this build has been run against a live Alpaca account; the live path was tested only with the simulated broker and the database trigger on a local Postgres.
 - **The second factor for going live** comes from the session's Supabase assurance level (aal2). Enrol TOTP before you need it.
@@ -121,8 +127,8 @@ cd worker && pip install -r requirements-dev.txt && python -m pytest   # trade b
 - **The replay's history line** knows the opening-range breakout only. Other setups get the simulated odds without it.
 - **Scan names.** The universe is a fixed list of 244 liquid US stocks and ETFs; delistings and ticker changes need editing by hand.
 - **Long trades only.** Short selling is not supported.
-- **Realtime.** Today refreshes on navigation; Supabase Realtime pushes are not wired in yet.
-- **The 11 skills.** The worker does not yet import the existing Python skill scripts. Plans saved by them should be written to the `plans` table so trades pick up their setup.
+- **Realtime** covers Today and the Order desk. Other pages update when you open them.
+- **The 11 skills.** Only trader-exit's `plan.json` is imported, by hand on the Planner. The other skills' files (scans, time machine, alerts) stay on your computer; the desk makes its own.
 - Open questions from the plan (market-data feed, hosting region, mobile app, how long to paper trade) are still open.
 
 Not financial advice.

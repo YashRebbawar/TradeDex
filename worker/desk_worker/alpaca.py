@@ -7,7 +7,7 @@ request method and it refuses anything but GET.
 from __future__ import annotations
 
 import time
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 import requests
@@ -38,6 +38,12 @@ class Alpaca:
             return r.json()
         r.raise_for_status()
         return None
+
+    def calendar(self, start: date, end: date) -> list[dict]:
+        """Trading days from `start` to `end`: date, open and close (New York time)."""
+        rows = self._get(f"{self.base}/v2/calendar", {"start": start.isoformat(), "end": end.isoformat()}) or []
+        assert isinstance(rows, list)
+        return rows
 
     def fill_activities(self, after: datetime | None) -> list[dict]:
         """FILL activities after `after`, oldest first, across pages."""

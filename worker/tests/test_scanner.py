@@ -158,3 +158,24 @@ def test_daily_runs_once_a_trading_day_from_seven():
 def test_bars_from_alpaca_read_new_york_time():
     b = bars_from_alpaca([{"t": "2026-10-19T13:45:00Z", "o": 1, "h": 2, "l": 0.5, "c": 1.5, "v": 10}])
     assert b[0].start == ny(DAY, 9, 45)
+
+
+def test_alpaca_calendar_overrides_the_fixed_lists_where_it_reaches():
+    from datetime import date as d
+    from datetime import time as t
+
+    from desk_worker import scanner
+
+    rows = [{"date": "2026-12-21", "open": "09:30", "close": "16:00"},
+            {"date": "2026-12-24", "open": "09:30", "close": "13:00"},
+            {"date": "2026-12-28", "open": "09:30", "close": "16:00"}]
+    try:
+        cal = scanner.use_calendar(rows, d(2026, 12, 18), d(2027, 6, 1))
+        assert cal.end == d(2026, 12, 28)  # nothing listed past the last day
+        assert not scanner.trading_day(d(2026, 12, 22))  # missing from the calendar: closed
+        assert scanner.trading_day(d(2026, 12, 21))
+        assert scanner.session_close(d(2026, 12, 24)) == t(13, 0)
+        assert not scanner.trading_day(d(2027, 1, 1))  # past the calendar: fixed list
+    finally:
+        scanner.use_calendar(None)
+    assert scanner.trading_day(d(2026, 12, 22))

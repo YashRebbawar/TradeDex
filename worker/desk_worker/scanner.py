@@ -36,7 +36,8 @@ SETUPS = [
     ("oversold_bounce", "oversold bounce"),
 ]
 
-# NYSE holidays and early closes, the same lists as the web app's market clock.
+# NYSE holidays and early closes, the same lists as the web app's market clock. They are the
+# fallback: use_calendar() puts Alpaca's /v2/calendar in front of them for the dates it covers.
 HOLIDAYS = {
     "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25", "2026-06-19", "2026-07-03",
     "2026-09-07", "2026-11-26", "2026-12-25",
@@ -74,11 +75,44 @@ def load_universe(path: str | Path | None = None) -> dict[str, Name]:
                 for r in csv.DictReader(fh) if r.get("symbol")}
 
 
+@dataclass(frozen=True)
+class Calendar:
+    start: date
+    end: date
+    closes: dict[str, time]  # every trading day in start..end and its close
+
+
+_calendar: Calendar | None = None
+
+
+def use_calendar(rows: list[dict] | None, start: date | None = None, end: date | None = None) -> Calendar | None:
+    """Follow the broker's calendar (Alpaca /v2/calendar rows) from `start` to `end`; None goes back to the fixed lists.
+    The range stops at the last listed day, since a calendar lists nothing past what the exchange has set."""
+    global _calendar
+    if not rows or start is None or end is None:
+        _calendar = None
+        return None
+    closes = {r["date"]: time.fromisoformat(r["close"]) for r in rows}
+    last = date.fromisoformat(max(closes))
+    _calendar = Calendar(start, min(end, last), closes)
+    return _calendar
+
+
+def _covered(d: date) -> bool:
+    return _calendar is not None and _calendar.start <= d <= _calendar.end
+
+
 def trading_day(d: date) -> bool:
-    return d.weekday() < 5 and d.isoformat() not in HOLIDAYS
+    if d.weekday() >= 5:
+        return False
+    if _covered(d):
+        return d.isoformat() in _calendar.closes  # type: ignore[union-attr]
+    return d.isoformat() not in HOLIDAYS
 
 
 def session_close(d: date) -> time:
+    if _covered(d):
+        return EARLY if _calendar.closes.get(d.isoformat(), CLOSE) < CLOSE else CLOSE  # type: ignore[union-attr]
     return EARLY if d.isoformat() in EARLY_CLOSE else CLOSE
 
 

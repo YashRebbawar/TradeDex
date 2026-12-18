@@ -1,6 +1,7 @@
 import "server-only";
 import type { Desk, Settings, Trade } from "../types";
 import { supabaseConfigured, supabaseServer } from "../supabase/server";
+import { loadMarketCalendar } from "../market/calendar";
 import { DEFAULT_SETTINGS, demoDesk, demoPatchTrade, demoSaveSettings, demoUpdateNotes } from "./demo";
 
 export const isDemo = () => !supabaseConfigured();
@@ -13,6 +14,8 @@ export async function getDesk(now: Date): Promise<Desk> {
     db.from("settings").select("*").maybeSingle(),
     db.from("trades").select("*").order("entered_at", { ascending: false }).limit(2000),
     db.from("worker_state").select("last_fill_sync").maybeSingle(),
+    // Holidays and early closes for the clock, risk checks and tickets (cached; falls back to the fixed lists).
+    loadMarketCalendar(now),
   ]);
   if (settings.error) throw settings.error;
   if (trades.error) throw trades.error;

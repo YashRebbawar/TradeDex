@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { broker } from "@/lib/broker";
-import { deleteAlert, insertAlerts, NotSignedIn, currentUserId, savePushSubscription } from "@/lib/data/desk";
+import { deleteAlert, insertAlerts, NotSignedIn, currentUserId, savePushSubscription, setPlanStatus } from "@/lib/data/desk";
 import {
   approveTicket,
   createCancelTicket,
@@ -41,6 +41,7 @@ const PlanForm = z.object({
   flatBy: hhmm,
   orMinutes: z.preprocess((v) => (v === "" || v == null ? 15 : v), z.coerce.number().int().refine((m) => [5, 15, 30].includes(m), "5, 15 or 30")),
   alerts: z.preprocess((v) => v === "on" || v === true, z.boolean()),
+  fromPlan: z.string().uuid().optional(),
 });
 
 async function guarded(fn: () => Promise<Outcome>): Promise<Outcome> {
@@ -59,8 +60,10 @@ function refresh() {
 export async function sendPlanAction(_prev: Outcome | null, form: FormData): Promise<Outcome> {
   const parsed = PlanForm.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { ok: false, message: parsed.error.issues.map((i) => `${String(i.path[0])}: ${i.message}`).join("; ") };
-  const { alerts, ...plan } = parsed.data;
+  const { alerts, fromPlan, ...plan } = parsed.data;
   const out = await guarded(() => createEntryTicket(plan, alerts, new Date()));
+  // The desk saved its own plan with the ticket: retire the imported one so fills match only one.
+  if (out.ok && fromPlan) await setPlanStatus(fromPlan, "expired");
   if (out.ok) refresh();
   return out;
 }
@@ -72,7 +75,7 @@ export async function replayAction(form: FormData) {
   } catch (e) {
     return { ok: false as const, message: e instanceof Error ? e.message : "Sign in again." };
   }
-  const parsed = PlanForm.omit({ alerts: true }).safeParse(Object.fromEntries(form));
+  const parsed = PlanForm.omit({ alerts: true, fromPlan: true }).safeParse(Object.fromEntries(form));
   if (!parsed.success) return { ok: false as const, message: parsed.error.issues.map((i) => `${String(i.path[0])}: ${i.message}`).join("; ") };
   return runReplay(parsed.data, new Date());
 }

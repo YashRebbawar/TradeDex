@@ -9,11 +9,14 @@ import { holdTime, price, rMultiple, tone, usd } from "@/lib/format";
 import { Empty, LoadingBlock, Meter, PageHeader, Panel, Result } from "@/components/ui";
 import { FlatByCountdown, MarketClockCard } from "@/components/clock";
 import { CloseButton } from "@/components/ticket-buttons";
+import { LiveRefresh } from "@/components/live-refresh";
 
 export default function TodayPage() {
   return (
     <>
-      <PageHeader title="Today" />
+      <PageHeader title="Today">
+        <LiveRefresh />
+      </PageHeader>
       <Panel className="mb-4">
         <MarketClockCard />
       </Panel>
