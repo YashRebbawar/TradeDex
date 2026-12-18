@@ -1,101 +1,327 @@
 @import "tailwindcss";
 
 /*
-  Night shift: the US session runs through the Indian night (20:00–02:30 IST).
-  A midnight-blue desk, paper-white type, moonlight violet for actions.
-  Green, red and amber stay reserved for gains, losses and warnings.
+  Night shift and dawn.
+  Dark: the US session runs through the Indian night, a midnight sky with an aurora.
+  Light: the same desk at dawn, lavender sky and paper panels.
+  Green, red and amber stay reserved for gains, losses and warnings in both.
 */
-@theme {
-  --color-bg: #0d1220;
-  --color-panel: #141b2d;
-  --color-panel-2: #1b2438;
-  --color-line: #273149;
-  --color-ink: #ece8df;
-  --color-muted: #8c95aa;
-  --color-gain: #3ccb8e;
-  --color-loss: #ff6b6b;
-  --color-warn: #f2b84b;
-  --color-accent: #a99bff;
+
+:root {
+  --t-bg: #0b1020;
+  --t-panel: #131a2e;
+  --t-panel-2: #1b2440;
+  --t-line: #28324e;
+  --t-ink: #eeeaf6;
+  --t-muted: #8e97b0;
+  --t-gain: #3ddc97;
+  --t-loss: #ff6b81;
+  --t-warn: #f6c453;
+  --t-accent: #a594ff;
+  --t-accent-2: #5ec8ff;
+  --t-glass: rgb(19 26 46 / 0.62);
+  --t-glass-edge: rgb(255 255 255 / 0.07);
+  --t-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 20px 50px -30px rgb(0 0 0 / 0.8);
+  --t-hatch: rgb(255 255 255 / 0.03);
+  --t-stars: 1;
+  --t-grain: 0.07;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --t-bg: #eef0f8;
+  --t-panel: #ffffff;
+  --t-panel-2: #f1f2fa;
+  --t-line: #dcdfee;
+  --t-ink: #171b30;
+  --t-muted: #5d6480;
+  --t-gain: #0a9b68;
+  --t-loss: #d8344f;
+  --t-warn: #b7740d;
+  --t-accent: #5b43e0;
+  --t-accent-2: #1d8fe0;
+  --t-glass: rgb(255 255 255 / 0.66);
+  --t-glass-edge: rgb(255 255 255 / 0.9);
+  --t-shadow: 0 1px 0 rgb(255 255 255 / 0.9) inset, 0 18px 40px -26px rgb(60 52 140 / 0.35);
+  --t-hatch: rgb(40 40 90 / 0.05);
+  --t-stars: 0;
+  --t-grain: 0.05;
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-bg: var(--t-bg);
+  --color-panel: var(--t-panel);
+  --color-panel-2: var(--t-panel-2);
+  --color-line: var(--t-line);
+  --color-ink: var(--t-ink);
+  --color-muted: var(--t-muted);
+  --color-gain: var(--t-gain);
+  --color-loss: var(--t-loss);
+  --color-warn: var(--t-warn);
+  --color-accent: var(--t-accent);
+  --color-accent-2: var(--t-accent-2);
   --font-sans: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-bricolage), var(--font-plex), ui-sans-serif, sans-serif;
   --font-mono: ui-monospace, monospace;
 }
 
-html {
-  color-scheme: dark;
-}
-
 body {
-  background-color: var(--color-bg);
-  /* A faint horizon glow at the top of the page: the only decoration on the desk. */
-  background-image:
-    radial-gradient(60rem 22rem at 70% -8rem, color-mix(in oklab, var(--color-accent) 9%, transparent), transparent 70%),
-    radial-gradient(40rem 18rem at 10% -6rem, color-mix(in oklab, #4f7dff 7%, transparent), transparent 70%);
-  background-repeat: no-repeat;
-  color: var(--color-ink);
+  background-color: var(--t-bg);
+  color: var(--t-ink);
   font-family: var(--font-sans);
   font-feature-settings: "tnum";
   -webkit-font-smoothing: antialiased;
+  transition: background-color 300ms ease, color 300ms ease;
 }
+
+/* ---------- The sky behind every page ---------- */
+
+.sky {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 80% at 50% 120%, color-mix(in oklab, var(--t-accent) 10%, transparent), transparent 60%),
+    linear-gradient(180deg, color-mix(in oklab, var(--t-bg) 70%, #1a1640) 0%, var(--t-bg) 55%);
+}
+
+:root[data-theme="light"] .sky {
+  background:
+    radial-gradient(90% 60% at 85% -10%, rgb(255 196 170 / 0.55), transparent 60%),
+    radial-gradient(80% 60% at 0% 0%, rgb(186 176 255 / 0.55), transparent 65%),
+    linear-gradient(180deg, #f4f1ff 0%, var(--t-bg) 60%);
+}
+
+/* Aurora: three soft blobs drifting slowly */
+.sky .blob {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  opacity: 0.55;
+  will-change: transform;
+}
+.sky .b1 { width: 46rem; height: 30rem; left: -10rem; top: -14rem; background: color-mix(in oklab, var(--t-accent) 55%, transparent); animation: drift-a 38s ease-in-out infinite alternate; }
+.sky .b2 { width: 40rem; height: 26rem; right: -12rem; top: -8rem; background: color-mix(in oklab, var(--t-accent-2) 45%, transparent); animation: drift-b 46s ease-in-out infinite alternate; }
+.sky .b3 { width: 36rem; height: 22rem; left: 35%; top: 30rem; background: color-mix(in oklab, var(--t-gain) 22%, transparent); opacity: 0.35; animation: drift-c 52s ease-in-out infinite alternate; }
+:root[data-theme="light"] .sky .blob { opacity: 0.35; }
+
+@keyframes drift-a { to { transform: translate3d(14rem, 6rem, 0) scale(1.15); } }
+@keyframes drift-b { to { transform: translate3d(-12rem, 10rem, 0) scale(0.9); } }
+@keyframes drift-c { to { transform: translate3d(-10rem, -8rem, 0) scale(1.2); } }
+
+/* Stars, at night only: two tiled layers of tiny dots so they don't look like a grid */
+.sky .stars {
+  position: absolute;
+  inset: 0;
+  opacity: calc(var(--t-stars) * 0.9);
+  background-image:
+    radial-gradient(1px 1px at 20px 30px, rgb(255 255 255 / 0.8), transparent),
+    radial-gradient(1px 1px at 140px 80px, rgb(255 255 255 / 0.55), transparent),
+    radial-gradient(1.5px 1.5px at 260px 170px, rgb(220 215 255 / 0.9), transparent),
+    radial-gradient(1px 1px at 330px 40px, rgb(255 255 255 / 0.5), transparent),
+    radial-gradient(1px 1px at 80px 220px, rgb(255 255 255 / 0.45), transparent);
+  background-size: 380px 260px;
+  mask-image: linear-gradient(180deg, black 0%, transparent 70%);
+  animation: twinkle 7s ease-in-out infinite alternate;
+}
+.sky .stars.far {
+  background-size: 530px 410px;
+  background-position: 90px 60px;
+  opacity: calc(var(--t-stars) * 0.5);
+  animation-duration: 11s;
+}
+@keyframes twinkle { from { opacity: calc(var(--t-stars) * 0.45); } to { opacity: calc(var(--t-stars) * 0.95); } }
+
+/* Film grain over everything, so large areas never look like flat fills */
+.sky .grain {
+  position: absolute;
+  inset: -50%;
+  opacity: var(--t-grain);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+
+@layer components {
+/* ---------- Glass surfaces ---------- */
+
+.glass {
+  position: relative;
+  isolation: isolate;
+  background: var(--t-glass);
+  border: 1px solid color-mix(in oklab, var(--t-line) 80%, transparent);
+  box-shadow: var(--t-shadow);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+/* A light that follows the pointer across a surface, and lights its edge */
+.spotlight::before,
+.spotlight::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+.spotlight::before {
+  z-index: -1;
+  background: radial-gradient(28rem circle at var(--mx, 50%) var(--my, 0%), color-mix(in oklab, var(--t-accent) 16%, transparent), transparent 45%);
+}
+.spotlight::after {
+  padding: 1px;
+  background: radial-gradient(18rem circle at var(--mx, 50%) var(--my, 0%), color-mix(in oklab, var(--t-accent) 90%, transparent), transparent 55%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.spotlight:hover::before,
+.spotlight:hover::after {
+  opacity: 1;
+}
+}
+
+/* ---------- Type ---------- */
 
 h1, h2, h3, .font-display {
   font-family: var(--font-display);
   letter-spacing: -0.01em;
 }
 
-/* Section headings inside panels: sentence case, quiet but legible. */
+.text-gradient {
+  background: linear-gradient(100deg, var(--t-ink) 20%, color-mix(in oklab, var(--t-accent) 85%, var(--t-ink)) 60%, var(--t-accent-2) 110%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
 .section-label {
   font-family: var(--font-display);
   font-size: 0.95rem;
   font-weight: 600;
   letter-spacing: -0.005em;
-  color: var(--color-ink);
-}
-
-input[type="checkbox"] {
-  accent-color: var(--color-accent);
-  width: 1rem;
-  height: 1rem;
+  color: var(--t-ink);
 }
 
 .num {
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------- Controls ---------- */
+
+input[type="checkbox"] {
+  accent-color: var(--t-accent);
+  width: 1rem;
+  height: 1rem;
+}
+
 input:not([type="checkbox"]):not([type="radio"]), select, textarea {
-  background: color-mix(in oklab, var(--color-bg) 55%, var(--color-panel-2));
-  border: 1px solid var(--color-line);
+  background: color-mix(in oklab, var(--t-panel-2) 70%, transparent);
+  border: 1px solid var(--t-line);
   border-radius: 0.625rem;
   padding: 0.55rem 0.7rem;
-  color: var(--color-ink);
+  color: var(--t-ink);
   width: 100%;
-  transition: border-color 120ms ease;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
 input:not([type="checkbox"]):not([type="radio"]):hover, select:hover, textarea:hover {
-  border-color: color-mix(in oklab, var(--color-line) 60%, var(--color-muted));
+  border-color: color-mix(in oklab, var(--t-line) 50%, var(--t-accent));
 }
 
-input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visible {
-  outline: 2px solid var(--color-accent);
+input:not([type="checkbox"]):not([type="radio"]):focus, select:focus, textarea:focus {
+  border-color: var(--t-accent);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--t-accent) 18%, transparent);
+  outline: none;
+}
+
+button:focus-visible, a:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--t-accent);
   outline-offset: 2px;
 }
 
+/* Primary actions: a violet-to-sky gradient that glows a little when you reach for it */
+button.bg-accent, a.bg-accent {
+  background-image: linear-gradient(135deg, var(--t-accent), color-mix(in oklab, var(--t-accent) 55%, var(--t-accent-2)));
+  color: #fff;
+  box-shadow: 0 6px 20px -8px color-mix(in oklab, var(--t-accent) 70%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.25);
+  transition: transform 150ms ease, box-shadow 200ms ease, filter 150ms ease;
+}
+button.bg-accent:hover:not(:disabled), a.bg-accent:hover {
+  box-shadow: 0 10px 28px -8px color-mix(in oklab, var(--t-accent) 85%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.3);
+  filter: brightness(1.06);
+}
+button.bg-accent:active:not(:disabled), a.bg-accent:active {
+  transform: scale(0.97);
+}
+
+/* Meter fills get a soft glow in their own colour */
+[role="meter"] > div {
+  box-shadow: 0 0 12px -2px currentColor;
+}
+[role="meter"] > .bg-gain { color: var(--t-gain); background-image: linear-gradient(90deg, color-mix(in oklab, var(--t-gain) 70%, var(--t-accent-2)), var(--t-gain)); }
+[role="meter"] > .bg-warn { color: var(--t-warn); }
+[role="meter"] > .bg-loss { color: var(--t-loss); }
+
 ::selection {
-  background: color-mix(in oklab, var(--color-accent) 40%, transparent);
+  background: color-mix(in oklab, var(--t-accent) 35%, transparent);
 }
 
-/* The "now" marker on the session timeline breathes slowly; still when motion is reduced. */
+/* ---------- Motion ---------- */
+
+/* The "now" marker on the session timeline breathes slowly */
 @keyframes now-glow {
-  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-accent) 55%, transparent); }
-  50% { box-shadow: 0 0 0 6px color-mix(in oklab, var(--color-accent) 0%, transparent); }
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--t-accent) 60%, transparent); }
+  50% { box-shadow: 0 0 0 7px color-mix(in oklab, var(--t-accent) 0%, transparent); }
 }
-
 .now-dot {
   animation: now-glow 2.8s ease-in-out infinite;
 }
 
+/* One reveal when a page loads: its sections rise in, in order */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+.reveal > * {
+  animation: rise 560ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.reveal > *:nth-child(2) { animation-delay: 60ms; }
+.reveal > *:nth-child(3) { animation-delay: 120ms; }
+.reveal > *:nth-child(4) { animation-delay: 180ms; }
+.reveal > *:nth-child(n + 5) { animation-delay: 240ms; }
+
+/* The entry window shimmers while it is open */
+@keyframes sheen {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+.sheen {
+  background-image: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.28) 50%, transparent 70%);
+  background-size: 200% 100%;
+  animation: sheen 3.2s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .now-dot { animation: none; }
+  .now-dot, .sky .blob, .sky .stars, .reveal > *, .sheen { animation: none !important; }
   * { transition-duration: 0ms !important; }
+}
+
+/* Stars inside the session hero, at night only */
+.sky-stars {
+  opacity: calc(var(--t-stars) * 0.8);
+  background-image:
+    radial-gradient(1px 1px at 12% 22%, rgb(255 255 255 / 0.9), transparent),
+    radial-gradient(1px 1px at 28% 64%, rgb(255 255 255 / 0.5), transparent),
+    radial-gradient(1.5px 1.5px at 46% 14%, rgb(220 215 255 / 0.9), transparent),
+    radial-gradient(1px 1px at 63% 38%, rgb(255 255 255 / 0.6), transparent),
+    radial-gradient(1px 1px at 78% 70%, rgb(255 255 255 / 0.45), transparent),
+    radial-gradient(1.5px 1.5px at 90% 18%, rgb(255 255 255 / 0.8), transparent),
+    radial-gradient(1px 1px at 36% 40%, rgb(255 255 255 / 0.4), transparent),
+    radial-gradient(1px 1px at 54% 82%, rgb(255 255 255 / 0.35), transparent);
+  mask-image: linear-gradient(180deg, black, transparent 75%);
 }

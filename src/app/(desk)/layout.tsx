@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { BottomNav, BottomNavFor, Brand, SideNav, SideNavFor } from "@/components/nav";
 import { SessionStrip } from "@/components/session";
+import { SpotlightTracker, ThemeToggle } from "@/components/theme";
 import { isDemo } from "@/lib/data";
 import { LiveBanner } from "@/components/live-banner";
 import { CalendarSync } from "@/components/calendar-sync";
@@ -23,7 +24,8 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
         <Suspense fallback={null}>
           <CalendarSync />
         </Suspense>
-        <header className="sticky top-0 z-10 border-b border-line/60 bg-bg/75 backdrop-blur-md">
+        <SpotlightTracker />
+        <header className="glass sticky top-0 z-10 rounded-none border-x-0 border-t-0">
           <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-4 px-4 md:px-8">
             <div className="md:hidden">
               <Brand compact />
@@ -35,7 +37,12 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
             ) : (
               <span className="hidden md:block" />
             )}
-            <SessionStrip />
+            <div className="flex items-center gap-3">
+              <SessionStrip />
+              <div className="md:hidden">
+                <ThemeToggle compact />
+              </div>
+            </div>
           </div>
           <div className="flex gap-4 overflow-x-auto px-4 pb-2.5 text-xs text-muted md:hidden">
             <Link href="/watchlist">Watchlist</Link>
@@ -45,7 +52,7 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
             {isDemo() && <span className="ml-auto shrink-0 text-warn">Demo data</span>}
           </div>
         </header>
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-6 md:px-8 md:pb-12 md:pt-8">{children}</main>
+        <main className="reveal mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-6 md:px-8 md:pb-12 md:pt-8">{children}</main>
         <footer className="mx-auto w-full max-w-6xl px-4 pb-24 text-xs text-muted md:px-8 md:pb-8">
           Not financial advice. Paper trading by default. Every order needs your explicit yes.
         </footer>

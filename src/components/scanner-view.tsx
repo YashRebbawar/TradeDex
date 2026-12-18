@@ -103,7 +103,7 @@ function HitRow({ hit, run, quote, today, watched }: { hit: ScanHit; run: ScanRu
 function RunBlock({ title, run, empty, filter, quotes, today, watch }: { title: string; run: ScanRun | null; empty: string; filter: ScanFilter; quotes: Record<string, Quote>; today: string; watch: Set<string> }) {
   const hits = run ? filterHits(run.hits, filter, watch) : [];
   return (
-    <section className="rounded-2xl border border-line/80 bg-panel/85 p-5 shadow-[inset_0_1px_0_rgb(255_255_255/0.035)]" aria-labelledby={`h-${title}`}>
+    <section className="glass spotlight rounded-2xl p-5" aria-labelledby={`h-${title}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id={`h-${title}`} className="section-label">
           {title}
@@ -149,7 +149,7 @@ export function ScannerView({ orb, daily, quotes, today, watch, sectors }: { orb
   const watchSet = new Set(watch);
   return (
     <div className="grid gap-4">
-      <fieldset className="grid grid-cols-2 gap-3 rounded-2xl border border-line/80 bg-panel/60 p-4 sm:grid-cols-5">
+      <fieldset className="grid grid-cols-2 gap-3 glass rounded-2xl p-4 sm:grid-cols-5">
         <legend className="sr-only">Filters</legend>
         <label className="grid gap-1 text-xs text-muted">
           Min price

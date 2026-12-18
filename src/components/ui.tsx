@@ -18,7 +18,7 @@ export function PageHeader({ title, children, about }: { title: string; children
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
-        <h1 className="font-display text-[2rem] font-semibold leading-none tracking-tight md:text-[2.4rem]">{title}</h1>
+        <h1 className="text-gradient pb-1 font-display text-[2.2rem] font-semibold leading-none tracking-tight md:text-[2.8rem]">{title}</h1>
         {line && <p className="mt-2 max-w-[60ch] text-sm text-muted">{line}</p>}
       </div>
       {children}
@@ -28,7 +28,7 @@ export function PageHeader({ title, children, about }: { title: string; children
 
 export function Panel({ title, children, className = "", aside }: { title?: string; children: React.ReactNode; className?: string; aside?: React.ReactNode }) {
   return (
-    <section className={`rounded-2xl border border-line/80 bg-panel/85 p-5 shadow-[inset_0_1px_0_rgb(255_255_255/0.035)] ${className}`}>
+    <section className={`glass spotlight rounded-2xl p-5 ${className}`}>
       {(title || aside) && (
         <div className="mb-4 flex items-center justify-between gap-3">
           {title && <h2 className="section-label">{title}</h2>}
@@ -90,5 +90,5 @@ export function Empty({ children }: { children: React.ReactNode }) {
 }
 
 export function LoadingBlock() {
-  return <div className="h-40 animate-pulse rounded-2xl border border-line bg-panel/70" aria-label="Loading" />;
+  return <div className="glass h-40 animate-pulse rounded-2xl" aria-label="Loading" />;
 }

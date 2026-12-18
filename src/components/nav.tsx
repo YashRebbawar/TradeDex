@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon, type IconName } from "./icons";
+import { ThemeToggle } from "./theme";
 
 type Item = { href: string; label: string; icon: IconName };
 type Group = { label: string | null; items: Item[] };
@@ -51,9 +52,9 @@ function NavLink({ item, path }: { item: Item; path: string }) {
     <Link
       href={item.href}
       aria-current={active(path, item.href) ? "page" : undefined}
-      className="group relative flex items-center gap-3 rounded-[10px] px-3 py-2 text-sm text-muted transition-colors hover:bg-panel-2/70 hover:text-ink aria-[current=page]:bg-panel-2 aria-[current=page]:text-ink"
+      className="group relative flex items-center gap-3 rounded-xl px-3 py-2 text-sm text-muted transition-all hover:translate-x-0.5 hover:bg-panel-2/60 hover:text-ink aria-[current=page]:bg-gradient-to-r aria-[current=page]:from-accent/20 aria-[current=page]:to-accent/0 aria-[current=page]:text-ink"
     >
-      <span className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-accent opacity-0 group-aria-[current=page]:opacity-100" aria-hidden />
+      <span className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-accent opacity-0 shadow-[0_0_12px_var(--t-accent)] group-aria-[current=page]:opacity-100" aria-hidden />
       <Icon name={item.icon} className="size-[18px] shrink-0 opacity-80 group-aria-[current=page]:text-accent group-aria-[current=page]:opacity-100" />
       {item.label}
     </Link>
@@ -63,11 +64,11 @@ function NavLink({ item, path }: { item: Item; path: string }) {
 export function Brand({ compact = false }: { compact?: boolean }) {
   return (
     <Link href="/" className="flex items-center gap-2.5 rounded-lg">
-      <span className="grid size-8 place-items-center rounded-[10px] bg-accent/15 text-accent ring-1 ring-accent/30">
+      <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-accent to-accent-2 text-white shadow-[0_6px_20px_-6px_var(--t-accent)]">
         <Icon name="night" className="size-[18px]" />
       </span>
       <span className="leading-tight">
-        <span className="block font-display text-[15px] font-semibold tracking-tight">Day Trading Desk</span>
+        <span className={`font-display text-[15px] font-semibold tracking-tight ${compact ? "hidden sm:block" : "block"}`}>Day Trading Desk</span>
         {!compact && <span className="block text-[11px] text-muted">US session, from India</span>}
       </span>
     </Link>
@@ -77,7 +78,7 @@ export function Brand({ compact = false }: { compact?: boolean }) {
 /** The menu without reading the URL: the fallback while a dynamic route resolves. */
 export function SideNavFor({ path }: { path: string }) {
   return (
-    <nav aria-label="Pages" className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line/70 bg-panel/40 px-3 pb-4 pt-5 backdrop-blur md:flex">
+    <nav aria-label="Pages" className="glass sticky top-0 hidden h-dvh w-64 shrink-0 flex-col rounded-none border-y-0 border-l-0 px-3 pb-4 pt-5 md:flex">
       <div className="px-2 pb-6">
         <Brand />
       </div>
@@ -92,11 +93,14 @@ export function SideNavFor({ path }: { path: string }) {
         ))}
       </div>
       <div className="mt-auto flex flex-col gap-0.5 border-t border-line/70 pt-3">
+        <div className="px-1 pb-2">
+          <ThemeToggle />
+        </div>
         {UTILITY.map((p) => (
           <NavLink key={p.href} item={p} path={path} />
         ))}
         <form action="/auth/signout" method="post">
-          <button className="flex w-full items-center gap-3 rounded-[10px] px-3 py-2 text-left text-sm text-muted transition-colors hover:bg-panel-2/70 hover:text-ink">
+          <button className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm text-muted transition-colors hover:bg-panel-2/60 hover:text-ink">
             <Icon name="logout" className="size-[18px] opacity-80" />
             Sign out
           </button>
@@ -115,7 +119,7 @@ export function BottomNavFor({ path }: { path: string }) {
   return (
     <nav
       aria-label="Pages"
-      className="fixed inset-x-0 bottom-0 z-20 grid border-t border-line bg-panel/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+      className="glass fixed inset-x-0 bottom-0 z-20 grid rounded-none border-x-0 border-b-0 bg-panel/92 pb-[env(safe-area-inset-bottom)] md:hidden"
       style={{ gridTemplateColumns: `repeat(${items.length}, 1fr)` }}
     >
       {items.map((p) => (
@@ -123,9 +127,11 @@ export function BottomNavFor({ path }: { path: string }) {
           key={p.href}
           href={p.href}
           aria-current={active(path, p.href) ? "page" : undefined}
-          className="flex flex-col items-center gap-1 py-2.5 text-[11px] text-muted aria-[current=page]:text-accent"
+          className="group flex flex-col items-center gap-1 py-2.5 text-[11px] text-muted aria-[current=page]:text-accent"
         >
-          <Icon name={p.icon} className="size-5" />
+          <span className="grid h-7 w-12 place-items-center rounded-full transition-colors group-aria-[current=page]:bg-accent/15">
+            <Icon name={p.icon} className="size-5" />
+          </span>
           {p.label}
         </Link>
       ))}

@@ -18,7 +18,7 @@ export default function TodayPage() {
       <PageHeader title="Today">
         <LiveRefresh />
       </PageHeader>
-      <Suspense fallback={<div className="h-[300px] animate-pulse rounded-[20px] border border-line bg-panel/60" aria-label="Loading" />}>
+      <Suspense fallback={<div className="glass h-[300px] animate-pulse rounded-[24px]" aria-label="Loading" />}>
         <TodayContent />
       </Suspense>
     </>

@@ -30,7 +30,7 @@ function Step({ n: num, title, children, done }: { n: number; title: string; chi
       >
         {done ? "✓" : num}
       </span>
-      <div className="rounded-2xl border border-line/80 bg-panel/85 p-5 shadow-[inset_0_1px_0_rgb(255_255_255/0.035)]">
+      <div className="glass spotlight rounded-2xl p-5">
         <h2 className="section-label mb-4">{title}</h2>
         {children}
       </div>

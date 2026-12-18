@@ -17,7 +17,7 @@ export function ImportPlan() {
     );
 
   return (
-    <section className="rounded-xl border border-line bg-panel p-4">
+    <section className="glass spotlight rounded-2xl p-5">
       <h2 className="mb-1 text-sm font-semibold">Import a plan from your trader skills</h2>
       <p className="mb-3 text-xs text-muted">
         The trader-exit skill writes <code>trader/plan.json</code> on your computer. Saving it here lets a trade you place with the skills show

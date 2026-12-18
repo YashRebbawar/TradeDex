@@ -58,11 +58,24 @@ export function SessionHero({ entryStart, entryEnd, flatBy }: Rules) {
   const h = headline(now, { entryStart, entryEnd, flatBy });
   const c = marketClock(now);
   return (
-    <section aria-labelledby="session-h" className="relative overflow-hidden rounded-[20px] border border-line bg-panel/80 px-5 pb-5 pt-5 md:px-7 md:pt-6">
+    <section aria-labelledby="session-h" className="glass spotlight overflow-hidden rounded-[24px] px-5 pb-5 pt-5 md:px-7 md:pt-6">
+      {/* The hero's own sky: stars, and a horizon that glows brighter while the market is open */}
+      <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
+        <div className="sky-stars absolute inset-0" />
+        <div
+          className={`absolute -bottom-40 left-1/2 h-72 w-[140%] -translate-x-1/2 rounded-[100%] blur-2xl transition-opacity duration-700 ${c.open ? "opacity-90" : "opacity-50"}`}
+          style={{
+            background: c.open
+              ? "radial-gradient(closest-side, color-mix(in oklab, var(--t-gain) 45%, transparent), color-mix(in oklab, var(--t-accent) 25%, transparent) 55%, transparent)"
+              : "radial-gradient(closest-side, color-mix(in oklab, var(--t-accent) 40%, transparent), color-mix(in oklab, var(--t-accent-2) 18%, transparent) 55%, transparent)",
+          }}
+        />
+        <div className="absolute -right-10 -top-16 size-56 rounded-full bg-[radial-gradient(circle_at_35%_35%,color-mix(in_oklab,var(--t-accent)_30%,transparent),transparent_65%)] blur-xl" />
+      </div>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <StatusPill open={c.open} />
-          <h2 id="session-h" className={`mt-3 text-balance font-display text-[1.75rem] font-semibold leading-[1.1] md:text-[2.35rem] ${h.tone}`}>
+          <h2 id="session-h" className={`mt-3 text-balance font-display text-[1.9rem] font-semibold leading-[1.05] tracking-tight md:text-[2.75rem] ${h.tone === "text-ink" ? "text-gradient" : h.tone}`}>
             {h.title}
           </h2>
           <p className="mt-1.5 text-sm text-muted">{h.sub}</p>
@@ -70,11 +83,11 @@ export function SessionHero({ entryStart, entryEnd, flatBy }: Rules) {
         <dl className="flex gap-6 text-right">
           <div>
             <dt className="text-xs text-muted">Your time</dt>
-            <dd className="num font-display text-2xl font-semibold">{formatIn(now, IST)}</dd>
+            <dd className="num font-display text-3xl font-semibold">{formatIn(now, IST)}</dd>
           </div>
           <div>
             <dt className="text-xs text-muted">New York</dt>
-            <dd className="num font-display text-2xl font-semibold text-muted">{formatIn(now, NY)}</dd>
+            <dd className="num font-display text-3xl font-semibold text-muted">{formatIn(now, NY)}</dd>
           </div>
         </dl>
       </div>
@@ -122,12 +135,14 @@ function Timeline({ now, rules }: { now: Date; rules: Rules }) {
           </>
         )}
 
-        <div className="absolute inset-x-0 bottom-0 h-7 overflow-hidden rounded-lg bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(255_255_255/0.025)_6px_12px)] ring-1 ring-line ring-inset">
+        <div className="absolute inset-x-0 bottom-0 h-7 overflow-hidden rounded-lg bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--t-hatch)_6px_12px)] ring-1 ring-line ring-inset">
           {/* The regular session */}
           <div className="absolute inset-y-0 border-x border-accent/30 bg-panel-2" style={{ left: at(OPEN), right: `calc(100% - ${at(close)})` }} />
           {/* Your entry window */}
           <div
-            className="absolute inset-y-1 rounded-md bg-accent/35 ring-1 ring-accent/60 ring-inset"
+            className={`absolute inset-y-1 rounded-md bg-gradient-to-r from-accent/45 to-accent-2/35 shadow-[0_0_18px_-4px_var(--t-accent)] ring-1 ring-accent/60 ring-inset ${
+              nowMin !== null && nowMin >= es && nowMin < ee ? "sheen" : ""
+            }`}
             style={{ left: at(es), right: `calc(100% - ${at(ee)})` }}
           >
             <span className="absolute inset-0 hidden items-center justify-center truncate px-1 text-[11px] font-medium text-ink sm:flex">Entry window</span>
@@ -140,7 +155,7 @@ function Timeline({ now, rules }: { now: Date; rules: Rules }) {
 
         {nowShown && (
           <div className="absolute bottom-0 top-3 -translate-x-1/2" style={{ left: at(nowMin) }} aria-hidden>
-            <div className="mx-auto h-full w-px bg-accent" />
+            <div className="mx-auto h-full w-0.5 rounded-full bg-gradient-to-b from-accent to-accent/0 shadow-[0_0_10px_var(--t-accent)]" />
             <span className="now-dot absolute -top-1 left-1/2 size-2.5 -translate-x-1/2 rounded-full bg-accent" />
           </div>
         )}
@@ -183,7 +198,7 @@ export function SessionStrip() {
   const c = marketClock(now);
   return (
     <div className="flex items-center gap-3 text-xs">
-      <span className={`inline-flex items-center gap-1.5 font-medium ${c.open ? "text-gain" : "text-muted"}`}>
+      <span className={`inline-flex items-center gap-1.5 whitespace-nowrap font-medium ${c.open ? "text-gain" : "text-muted"}`}>
         <span className={`size-1.5 rounded-full ${c.open ? "now-dot bg-gain" : "bg-muted"}`} aria-hidden />
         {c.open ? `Open, closes in ${span(now, c.nextClose)}` : `Closed, opens in ${span(now, c.nextOpen)}`}
       </span>

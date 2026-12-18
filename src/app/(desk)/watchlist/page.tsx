@@ -70,7 +70,7 @@ async function WatchlistContent() {
           const items = newsFor(w.symbol);
           const earningsToday = w.nextEarnings === today;
           return (
-            <section key={w.id} className="rounded-xl border border-line bg-panel p-4" aria-label={w.symbol}>
+            <section key={w.id} className="glass spotlight rounded-2xl p-5" aria-label={w.symbol}>
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="flex flex-wrap items-baseline gap-2">
                   <span className="text-lg font-semibold">{w.symbol}</span>

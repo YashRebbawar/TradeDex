@@ -107,7 +107,7 @@ async function Journal({ filter, query }: { filter: JournalFilter; query: string
           ["Total", rMultiple(s.totalR), "", tone(s.totalR)],
           ["Reviewed", `${gate.reviewed} of ${GATE_REVIEWED}`, "for the live gate", ""],
         ].map(([k, v, sub, cls]) => (
-          <div key={k} className="bg-panel/90 px-4 py-3">
+          <div key={k} className="bg-panel/70 px-4 py-3">
             <dt className="text-xs text-muted">{k}</dt>
             <dd className={`num mt-0.5 font-display text-xl font-semibold ${cls}`}>{v}</dd>
             {sub && <dd className="text-[11px] text-muted">{sub}</dd>}
@@ -120,7 +120,7 @@ async function Journal({ filter, query }: { filter: JournalFilter; query: string
           <Empty>No trades match. Fills from the broker appear here within a minute of the worker&apos;s sync.</Empty>
         </Panel>
       ) : (
-        <ul className="divide-y divide-line/70 overflow-hidden rounded-2xl border border-line/80 bg-panel/85">
+        <ul className="glass divide-y divide-line/70 overflow-hidden rounded-2xl">
           {trades.map((t) => {
             const inSlip = entrySlippage(t);
             const outSlip = exitSlippage(t);
