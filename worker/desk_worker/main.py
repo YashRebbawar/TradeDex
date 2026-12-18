@@ -7,6 +7,7 @@ scan for setups and read the news on schedule.
     python -m desk_worker.main --report [MONDAY]  # email a weekly report now, then exit
 
 The loop also emails the weekly report once a week, from Saturday 08:00 IST.
+On a Sprite (DESK_KEEP_AWAKE=1) it holds the machine awake while there is work; see deploy/sprite.
 
 Environment: DATABASE_URL, DESK_USER_ID, ALPACA_KEY_ID, ALPACA_SECRET_KEY,
 optional ALPACA_PAPER (default "true"; "false" is refused) and ALPACA_FEED (default "iex").
@@ -24,6 +25,8 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import shutil
+import subprocess
 import sys
 import time as clock
 from datetime import date, datetime, time, timedelta, timezone
@@ -209,6 +212,19 @@ def check_weekly_report(db: DeskDB, notifier: Notifier, now: datetime, app_url: 
     return monday
 
 
+def keep_awake(minutes: int = 3) -> None:
+    """On a Sprite, hold the machine awake a little longer; it sleeps 30 s after the last hold ends.
+
+    Only when DESK_KEEP_AWAKE=1 (set by deploy/sprite/run-worker.sh). Renewed each minute while there is work.
+    """
+    if os.environ.get("DESK_KEEP_AWAKE") != "1" or not shutil.which("sprite-env"):
+        return
+    try:
+        subprocess.run(["sprite-env", "keep-awake", "--for", f"{minutes}m"], check=True, timeout=15, capture_output=True)
+    except Exception:  # a missed renewal only risks a short nap; the next sync re-reads with overlap
+        log.warning("keep-awake renewal failed")
+
+
 def active(now: datetime) -> bool:
     ny = now.astimezone(NY)
     return ny.weekday() < 5 and ACTIVE_FROM <= ny.time() <= ACTIVE_TO
@@ -273,6 +289,8 @@ def main() -> int:
     try:
         while True:
             now = datetime.now(timezone.utc)
+            if not args.once and (active(now) or report.report_due(now, db.last_weekly_report(), IST)):
+                keep_awake()
             if not args.once and active(now):
                 for job, fn in (("scan", lambda: run_scans(db, broker, now)),
                                 ("news", lambda: news_due(now, db.last_news_check()) and check_news(db, broker, sec, now))):
