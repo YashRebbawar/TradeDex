@@ -1,5 +1,12 @@
 {
   "skills": {
+    "automated-gold-silver-trading-system": {
+      "commit": "a616698e171d5abf001596730d26bd65c3ba7f55",
+      "computedHash": "ab02b07cb88a09f9972435488450d0fd3031dcfba43c5463afbde404c3f0ede7",
+      "skillPath": "packages/catalog/content/skills/automated-gold-silver-trading-system/SKILL.md",
+      "source": "rondoflow/rondoflow",
+      "sourceType": "github"
+    },
     "xauusd-trading": {
       "commit": "2001dbc9f989b9dbcf688df55bbda654d56c2666",
       "computedHash": "4efbd0909efce316c8925be04cf73046324ebd6c99fcadfe4430f800dd02bf54",
