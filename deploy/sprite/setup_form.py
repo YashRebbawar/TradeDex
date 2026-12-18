@@ -82,6 +82,10 @@ class Handler(BaseHTTPRequestHandler):
             if (required and not value) or (value and not re.match(pattern, value)):
                 self._send(page(f"Check {label}.", form), 400)
                 return
+            if name == "DATABASE_URL" and re.search(r"@db\.[a-z0-9]+\.supabase\.co", value):
+                self._send(page("That is the direct connection, which needs IPv6. Use the Session pooler string "
+                                "(Supabase, Connect, Session pooler).", form), 400)
+                return
             if "\n" in value or "'" in value:
                 self._send(page(f"{label} has a character that is not allowed.", form), 400)
                 return
