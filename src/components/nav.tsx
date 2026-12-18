@@ -17,6 +17,7 @@ export const GROUPS: Group[] = [
       { href: "/scanner", label: "Scanner", icon: "scanner" },
       { href: "/watchlist", label: "Watchlist", icon: "watchlist" },
       { href: "/gold", label: "Gold signals", icon: "gold" },
+      { href: "/gold-account", label: "Gold account", icon: "wallet" },
     ],
   },
   {
@@ -41,7 +42,7 @@ const UTILITY: Item[] = [
 export const PAGES: Item[] = [...GROUPS.flatMap((g) => g.items), ...UTILITY];
 
 function active(path: string, href: string) {
-  return href === "/" ? path === "/" : path.startsWith(href);
+  return href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`);
 }
 
 export function SideNav() {

@@ -47,6 +47,7 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
           <div className="flex gap-4 overflow-x-auto px-4 pb-2.5 text-xs text-muted md:hidden">
             <Link href="/watchlist">Watchlist</Link>
             <Link href="/gold">Gold</Link>
+            <Link href="/gold-account" className="shrink-0">Gold account</Link>
             <Link href="/review">Review</Link>
             <Link href="/alerts">Alerts</Link>
             <Link href="/settings">Settings</Link>

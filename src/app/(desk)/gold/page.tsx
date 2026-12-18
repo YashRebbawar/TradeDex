@@ -6,9 +6,8 @@ import { LiveRefresh } from "@/components/live-refresh";
 import { GoldCapForm } from "@/components/gold-cap";
 import { GoldLivePrice } from "@/components/gold-live";
 import { GoldFramesForm } from "@/components/gold-frames";
-import { GoldPaper } from "@/components/gold-paper";
 import { GOLD_FRAME, istMinutes, windowText, type GoldWindow } from "@/lib/gold-frames";
-import { GOLD_FREE_DAILY, GOLD_LADDER, getGold, getPaper, type GoldSignal, type GoldState } from "@/lib/data/gold";
+import { GOLD_FREE_DAILY, GOLD_LADDER, getGold, type GoldSignal, type GoldState } from "@/lib/data/gold";
 import { IST, NY, nyClockTime } from "@/lib/market-clock";
 import { listMacroEvents, getFeeds, type Feed } from "@/lib/data/calendars";
 import { blockWindow, type MacroEvent } from "@/lib/calendar";
@@ -48,7 +47,7 @@ export default function GoldPage() {
   return (
     <>
       <PageHeader title="Gold signals">
-        <LiveRefresh tables={["gold_state", "gold_signals", "gold_paper_trades"]} />
+        <LiveRefresh tables={["gold_state", "gold_signals"]} />
       </PageHeader>
       <Suspense fallback={<LoadingBlock />}>
         <GoldContent />
@@ -60,11 +59,10 @@ export default function GoldPage() {
 async function GoldContent() {
   await connection();
   const now = new Date();
-  const [{ state, signals, demo }, releases, feeds, paper] = await Promise.all([
+  const [{ state, signals, demo }, releases, feeds] = await Promise.all([
     getGold(now),
     listMacroEvents(now).catch(() => null),
     getFeeds().catch(() => null),
-    getPaper(now).catch(() => null),
   ]);
   const open = signals.filter((s) => s.outcome === "open");
   return (
@@ -74,7 +72,6 @@ async function GoldContent() {
       {open.map((s) => (
         <SignalCard key={s.id} s={s} />
       ))}
-      {paper && <GoldPaper paper={paper} price={state?.price ?? null} />}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.2fr_1fr] [&>*]:min-w-0">
         {state?.readAt ? <Gates state={state} /> : <span className="hidden lg:block" />}
         <Credits state={state} now={now} />
