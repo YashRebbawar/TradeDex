@@ -21,10 +21,12 @@ Indicators (RSI, MACD, Stoch, etc.) are **context only** — they confirm or den
 
 ## Quick Start - Fetch Data
 
+Run every script command below from the repository root (the folder that holds `.agents/`).
+
 ### 1. Real-time price + indicators (TradingView - NO DELAY)
 
 ```bash
-bash /home/hazeruno/.config/opencode/skill/xauusd-trading/scripts/fetch_price.sh
+bash .agents/skills/xauusd-trading/scripts/fetch_price.sh
 ```
 
 Returns live price, current candle OHLC, RSI, MACD, Stoch, ADX, CCI, EMA, BB, ATR on 5m/15m/1h timeframes. **Use for current snapshot and indicator context.**
@@ -36,13 +38,13 @@ Returns live price, current candle OHLC, RSI, MACD, Stoch, ADX, CCI, EMA, BB, AT
 # Get free key: https://twelvedata.com (800 requests/day, free forever)
 
 # 5-minute candles (primary for scalping)
-bash /home/hazeruno/.config/opencode/skill/xauusd-trading/scripts/fetch_candles.sh 5min 30
+bash .agents/skills/xauusd-trading/scripts/fetch_candles.sh 5min 30
 
 # 15-minute candles (for trend/structure)
-bash /home/hazeruno/.config/opencode/skill/xauusd-trading/scripts/fetch_candles.sh 15min 20
+bash .agents/skills/xauusd-trading/scripts/fetch_candles.sh 15min 20
 
 # 1-minute candles (for micro entries)
-bash /home/hazeruno/.config/opencode/skill/xauusd-trading/scripts/fetch_candles.sh 1min 40
+bash .agents/skills/xauusd-trading/scripts/fetch_candles.sh 1min 40
 ```
 
 Returns last N candles with OHLC — **real-time, no delay**. Use for structure analysis: swing highs/lows, support/resistance, patterns.
@@ -52,7 +54,7 @@ Returns last N candles with OHLC — **real-time, no delay**. Use for structure 
 ### 3. Fallback candle history (Yahoo Finance - ~15-20min delay, NO key needed)
 
 ```bash
-bash /home/hazeruno/.config/opencode/skill/xauusd-trading/scripts/fetch_gold.sh 5m 1d 50
+bash .agents/skills/xauusd-trading/scripts/fetch_gold.sh 5m 1d 50
 ```
 
 Only use if Twelve Data key is not set. Data is delayed ~15-20 minutes.
@@ -242,12 +244,12 @@ This is LLM-based analysis for testing only. Not financial advice.
 
 1. **Fetch real-time indicators**:
 ```bash
-bash /home/hazeruno/.config/opencode/skill/xauusd-trading/scripts/fetch_price.sh
+bash .agents/skills/xauusd-trading/scripts/fetch_price.sh
 ```
 
 2. **Fetch real-time candle history** (for structure):
 ```bash
-bash /home/hazeruno/.config/opencode/skill/xauusd-trading/scripts/fetch_candles.sh 5min 30
+bash .agents/skills/xauusd-trading/scripts/fetch_candles.sh 5min 30
 ```
 
 3. **Analyze**: Use candles to find swing points, support/resistance. Use indicators to confirm direction. Apply the Analysis Framework.
@@ -259,9 +261,9 @@ bash /home/hazeruno/.config/opencode/skill/xauusd-trading/scripts/fetch_candles.
 For higher confidence, fetch multiple timeframes:
 
 ```bash
-bash /home/hazeruno/.config/opencode/skill/xauusd-trading/scripts/fetch_price.sh
-bash /home/hazeruno/.config/opencode/skill/xauusd-trading/scripts/fetch_candles.sh 15min 20
-bash /home/hazeruno/.config/opencode/skill/xauusd-trading/scripts/fetch_candles.sh 5min 30
+bash .agents/skills/xauusd-trading/scripts/fetch_price.sh
+bash .agents/skills/xauusd-trading/scripts/fetch_candles.sh 15min 20
+bash .agents/skills/xauusd-trading/scripts/fetch_candles.sh 5min 30
 ```
 
 Rule: Only take 5m signals that ALIGN with 15m direction.
@@ -342,7 +344,7 @@ Rule: Experience log is for factual outcomes and lessons only. Do not rewrite pa
 
 1. Get a free Twelve Data API key: https://twelvedata.com/pricing (10 seconds, free forever, 800 req/day)
 2. Set it: `export TWELVE_DATA_API_KEY="your_key"`
-3. Test: `bash /home/hazeruno/.config/opencode/skill/xauusd-trading/scripts/fetch_candles.sh 5min 10`
+3. Test: `bash .agents/skills/xauusd-trading/scripts/fetch_candles.sh 5min 10`
 
 ## File Structure
 
@@ -386,15 +388,15 @@ After user responds to `SIGNAL`:
 2. **Fetch data** — you MUST run BOTH scripts every cycle:
    ```bash
    # REQUIRED: Run these in parallel every monitoring cycle
-   bash /home/hazeruno/.config/opencode/skill/xauusd-trading/scripts/fetch_price.sh
-   bash /home/hazeruno/.config/opencode/skill/xauusd-trading/scripts/fetch_candles.sh 5min 15
+   bash .agents/skills/xauusd-trading/scripts/fetch_price.sh
+   bash .agents/skills/xauusd-trading/scripts/fetch_candles.sh 5min 15
    ```
    - `fetch_price.sh` → indicators (RSI, MACD, Stoch, ATR, etc.)
    - `fetch_candles.sh` → **structure** (swing highs/lows, support/resistance, patterns)
    - **DO NOT skip candles** — indicators alone cannot identify structure levels
    - Every 3-5 cycles, also fetch 15m candles for trend context:
      ```bash
-     bash /home/hazeruno/.config/opencode/skill/xauusd-trading/scripts/fetch_candles.sh 15min 10
+     bash .agents/skills/xauusd-trading/scripts/fetch_candles.sh 15min 10
      ```
 3. **Analyze** and determine state (structure first, indicators as confirmation)
 4. **Wait** based on state, then repeat
