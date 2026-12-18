@@ -37,6 +37,8 @@ FIELDS = [
     ("SEC_USER_AGENT", "SEC user agent (optional)", False, r"^.+@.+$", "Your name and email, for 8-K filings.", False),
     ("TWELVE_DATA_API_KEY", "Twelve Data API key (optional)", False, r"^[A-Za-z0-9]{16,64}$",
      "twelvedata.com, API Keys. For gold (XAU/USD) signals; the worker keeps to the daily cap on the Gold page.", True),
+    ("FMP_API_KEY", "FMP API key (optional)", False, r"^[A-Za-z0-9]{16,64}$",
+     "financialmodelingprep.com, Dashboard. For earnings dates on the Scanner, Watchlist and Planner: one request a day.", True),
 ]
 
 

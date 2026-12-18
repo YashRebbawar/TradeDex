@@ -5,7 +5,9 @@ import { Empty, LoadingBlock, Meter, PageHeader, Panel } from "@/components/ui";
 import { LiveRefresh } from "@/components/live-refresh";
 import { GoldCapForm } from "@/components/gold-cap";
 import { GOLD_FREE_DAILY, GOLD_LADDER, getGold, type GoldSignal, type GoldState } from "@/lib/data/gold";
-import { IST } from "@/lib/market-clock";
+import { IST, NY } from "@/lib/market-clock";
+import { listMacroEvents, getFeeds, type Feed } from "@/lib/data/calendars";
+import { blockWindow, type MacroEvent } from "@/lib/calendar";
 
 export const metadata: Metadata = { title: "Gold signals" };
 
@@ -54,7 +56,11 @@ export default function GoldPage() {
 async function GoldContent() {
   await connection();
   const now = new Date();
-  const { state, signals, demo } = await getGold(now);
+  const [{ state, signals, demo }, releases, feeds] = await Promise.all([
+    getGold(now),
+    listMacroEvents(now).catch(() => null),
+    getFeeds().catch(() => null),
+  ]);
   const latest = signals[0] ?? null;
   const open = latest && latest.outcome === "open" ? latest : null;
   return (
@@ -66,10 +72,11 @@ async function GoldContent() {
         {state?.readAt ? <Gates state={state} /> : <span className="hidden lg:block" />}
         <Credits state={state} now={now} />
       </div>
+      <Releases events={releases} feed={feeds?.macro ?? null} now={now} />
       <History signals={signals} />
       <p className="text-xs text-muted">
         A signal is a fixed reading of the skill&apos;s rules, not a forecast. With a 5-point stop and about {COST} points of spread and slippage, most of the
-        time the right answer is no trade. Check the economic calendar before any entry, and paper trade until the history below shows an edge.
+        time the right answer is no trade. Signals stop around the releases listed above; paper trade until the history shows an edge.
       </p>
     </div>
   );
@@ -312,6 +319,76 @@ function History({ signals }: { signals: GoldSignal[] }) {
           </table>
         </div>
       )}
+    </Panel>
+  );
+}
+
+const etTime = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: NY, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+const istDate = (iso: string) => new Intl.DateTimeFormat("en-IN", { timeZone: IST, weekday: "short", day: "numeric", month: "short" }).format(new Date(iso));
+
+function Releases({ events, feed, now }: { events: MacroEvent[] | null; feed: Feed | null; now: Date }) {
+  const shown = (events ?? []).filter((e) => e.top || e.kind === "policy_rate" || e.timeKnown);
+  const days = [...new Set(shown.map((e) => istDate(e.at)))];
+  const updated = feed?.fetchedAt ? `updated ${istDay(feed.fetchedAt)} ${istTime(feed.fetchedAt)} IST` : "not fetched yet";
+  return (
+    <Panel
+      title="US releases this week"
+      aside={<span className="text-xs text-muted">Official schedules via FXMacroData, {updated}</span>}
+    >
+      {events === null ? (
+        <Empty>The release calendar could not be loaded. Signals fall back to the fixed 08:25-08:45 New York window.</Empty>
+      ) : shown.length === 0 ? (
+        <Empty>
+          {feed?.fetchedAt
+            ? "No high-impact US release in the next 7 days."
+            : "The worker fetches the calendar on its first run on a weekday. Until then, signals use the fixed 08:25-08:45 New York window."}
+        </Empty>
+      ) : (
+        <div className="grid gap-4">
+          {days.map((d) => (
+            <div key={d}>
+              <h3 className="mb-1 text-xs font-medium text-muted">{d}</h3>
+              <ul className="divide-y divide-line">
+                {shown.filter((e) => istDate(e.at) === d).map((e) => {
+                  const [before, after] = blockWindow(e);
+                  const t = new Date(e.at).getTime();
+                  const from = new Date(t - before * 60_000).toISOString();
+                  const to = new Date(t + after * 60_000).toISOString();
+                  const live = e.timeKnown && now.getTime() >= t - before * 60_000 && now.getTime() < t + after * 60_000;
+                  const past = e.timeKnown && now.getTime() >= t + after * 60_000;
+                  return (
+                    <li key={e.key} className={`grid gap-1 py-2 text-sm sm:grid-cols-[7.5rem_1fr_auto] sm:items-baseline sm:gap-4 ${past ? "opacity-55" : ""}`}>
+                      <span className="num">
+                        {e.timeKnown ? (
+                          <>
+                            {istTime(e.at)} <span className="text-muted">IST</span>
+                            <span className="block text-xs text-muted">{etTime(e.at)} ET</span>
+                          </>
+                        ) : (
+                          <span className="text-muted">time not set</span>
+                        )}
+                      </span>
+                      <span className="min-w-0">
+                        <span className={e.kind === "policy_rate" ? "font-semibold" : ""}>{e.name}</span>
+                        {e.top && <span className="ml-2 rounded-full bg-loss/12 px-2 py-0.5 text-[11px] text-loss">top</span>}
+                        <span className="block truncate text-xs text-muted">{e.source}</span>
+                      </span>
+                      <span className={`text-xs ${live ? "font-semibold text-loss" : "text-muted"}`}>
+                        {e.timeKnown
+                          ? `${live ? "Blocking now: " : "No entries "}${istTime(from)}-${istTime(to)} IST`
+                          : e.top
+                            ? "08:25-08:45 ET blocked that day"
+                            : "not blocked"}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+      {feed?.lastError && <p className="mt-3 text-xs text-warn">Last fetch failed: {feed.lastError}</p>}
     </Panel>
   );
 }

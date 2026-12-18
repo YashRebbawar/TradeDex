@@ -208,7 +208,7 @@ export function PlannerForm({
         {ctx?.earnings && ctx.earnings >= today && (
           <p role="note" className={`mt-3 rounded-md border px-3 py-2 text-sm ${ctx.earnings === today ? "border-loss/40 bg-loss/10 text-loss" : "border-line text-muted"}`}>
             {ctx.earnings === today
-              ? `${input.symbol} reports earnings today (${ctx.earnings}): the price can jump past any stop. The date is the one you typed on the Watchlist.`
+              ? `${input.symbol} reports earnings today (${ctx.earnings}): the price can jump past any stop. The date is from the Watchlist or FMP's earnings calendar, which does not say before the open or after the close.`
               : `Next earnings ${ctx.earnings}, after today's flat-by.`}
           </p>
         )}

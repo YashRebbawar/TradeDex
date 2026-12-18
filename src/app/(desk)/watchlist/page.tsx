@@ -5,6 +5,8 @@ import { connection } from "next/server";
 import { Empty, LoadingBlock, PageHeader, Panel } from "@/components/ui";
 import { AddWatchForm, MarkSeen, RemoveWatch, WatchEdit } from "@/components/watchlist-ui";
 import { listNews, listWatchlist } from "@/lib/data/scan";
+import { nextEarnings } from "@/lib/data/calendars";
+import { earningsLabel, nextDate } from "@/lib/calendar";
 import { formatIn, NY, zonedParts } from "@/lib/market-clock";
 import { marketData } from "@/lib/market";
 import type { Quote } from "@/lib/market/types";
@@ -44,7 +46,10 @@ async function WatchlistContent() {
       quoteError = e instanceof Error ? e.message : "Prices could not be loaded.";
     }
   }
-  const news = await listNews(symbols, new Date(now.getTime() - 3 * 86400_000).toISOString(), now);
+  const [news, fmp] = await Promise.all([
+    listNews(symbols, new Date(now.getTime() - 3 * 86400_000).toISOString(), now),
+    nextEarnings(today, symbols).catch(() => ({}) as Record<string, string>),
+  ]);
   const newsFor = (s: string) => news.filter((n) => n.symbol === s || n.touches.includes(s));
 
   return (
@@ -53,7 +58,8 @@ async function WatchlistContent() {
         <AddWatchForm />
         <p className="mt-2 text-xs text-muted">
           The worker reads headlines (Alpaca news) and SEC 8-K filings for these tickers, your open positions and today&apos;s plans every 15 minutes from 7:00 to
-          16:30 ET. Each story appears once.{isDemo() && <span className="text-warn"> Demo mode: prices and news are made up.</span>}
+          16:30 ET. Each story appears once. Earnings dates fill in by themselves once a day from FMP&apos;s calendar (mostly larger companies); a date you type
+          stays until it has passed.{isDemo() && <span className="text-warn"> Demo mode: prices and news are made up.</span>}
         </p>
       </Panel>
       {quoteError && <p className="text-sm text-warn">Prices: {quoteError}</p>}
@@ -68,13 +74,16 @@ async function WatchlistContent() {
           const q = quotes[w.symbol];
           const move = q?.prevClose ? (q.price / q.prevClose - 1) * 100 : null;
           const items = newsFor(w.symbol);
-          const earningsToday = w.nextEarnings === today;
+          const next = nextDate(today, w.nextEarnings, fmp[w.symbol]);
+          const earningsToday = next === today;
+          const report = earningsToday ? null : earningsLabel(next, today);
           return (
             <section key={w.id} className="glass spotlight rounded-2xl p-5" aria-label={w.symbol}>
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="flex flex-wrap items-baseline gap-2">
                   <span className="text-lg font-semibold">{w.symbol}</span>
                   {w.setupTag && <span className="text-xs text-muted">{w.setupTag} · from the scanner</span>}
+                  {report && <span className="rounded-full bg-warn/15 px-2 text-[11px] font-medium text-warn">{report}</span>}
                   {move !== null && Math.abs(move) >= MOVE_PCT && (
                     <span className="rounded-full bg-warn/15 px-2 text-[11px] font-medium text-warn">Moving</span>
                   )}
@@ -106,7 +115,7 @@ async function WatchlistContent() {
               </p>
               {earningsToday && (
                 <p className="mt-2 rounded-md border border-loss/40 bg-loss/10 px-3 py-2 text-sm text-loss">
-                  Earnings today (the date you typed): when the report lands, the price can jump past any stop.
+                  Earnings today: when the report lands, the price can jump past any stop.
                 </p>
               )}
               <div className="mt-3">

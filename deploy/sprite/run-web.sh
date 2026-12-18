@@ -11,5 +11,5 @@ if [ -f "$cfg/add-keys" ]; then   # add optional keys (email, SEC, Twelve Data) 
   rm -f "$cfg/add-keys"
 fi
 set -a; . "$cfg/public.env"; . "$cfg/vapid.env"; . "$cfg/secrets.env"; set +a
-unset DATABASE_URL VAPID_PRIVATE_KEY TWELVE_DATA_API_KEY   # the web app needs none of these
+unset DATABASE_URL VAPID_PRIVATE_KEY TWELVE_DATA_API_KEY FMP_API_KEY   # the web app needs none of these
 exec npx next start -p 8080 -H 0.0.0.0

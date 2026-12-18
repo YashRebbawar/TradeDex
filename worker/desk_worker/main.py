@@ -17,6 +17,8 @@ Alerts: VAPID_PRIVATE_KEY and VAPID_SUBJECT for web push; RESEND_API_KEY and ALE
 Scanner: optional SCAN_UNIVERSE (a CSV of symbol,name,sector; default data/universe.csv).
 News: SEC_USER_AGENT (or Settings) with a contact email, for SEC filings.
 Gold signals: optional TWELVE_DATA_API_KEY; without it the gold job is off.
+Calendars: top US releases from FXMacroData (no key) every 6 hours, for the gold release gate; earnings
+dates from FMP once a day with optional FMP_API_KEY, for the Scanner, Watchlist and Planner flags.
 
 The worker never places, changes or cancels an order.
 """
@@ -33,6 +35,7 @@ import time as clock
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from . import events as eventsmod
 from . import gold as goldmod
 from . import news as newsmod
 from . import report
@@ -212,7 +215,52 @@ def gold_hours_left(now: datetime) -> float:
     return steps / 12
 
 
-def run_gold(db: DeskDB, job: GoldJob, notifier: Notifier, now: datetime) -> str | None:
+class CalendarJob:
+    """Top US releases every 6 hours (free, no key) and earnings dates once a New York day (one FMP request)."""
+
+    def __init__(self, fmp_key: str | None):
+        self.fmp_key = fmp_key
+        self.macro: eventsmod.Macro | None = None
+        self.macro_tried: datetime | None = None
+        self.earnings_day: date | None = None
+        self.earnings_tried: datetime | None = None
+
+
+RETRY = timedelta(minutes=30)
+
+
+def run_calendars(db: DeskDB, job: CalendarJob, now: datetime) -> None:
+    if (job.macro is None or now - job.macro.fetched_at >= eventsmod.MACRO_EVERY) and \
+            (job.macro_tried is None or now - job.macro_tried >= RETRY):
+        job.macro_tried = now
+        try:
+            job.macro = eventsmod.fetch_macro(now)
+            db.save_macro(job.macro.events, now)
+            db.set_feed("macro", now, True, len(job.macro.events))
+            log.info("release calendar: %d top-tier US events", len(job.macro.events))
+        except Exception as e:  # keep the last calendar; gold falls back to the fixed window once it is stale
+            db.rollback()
+            db.set_feed("macro", now, False, error=f"{type(e).__name__}: {e}"[:300])
+            log.warning("release calendar failed: %s", e)
+        db.commit()
+    today = now.astimezone(NY).date()
+    if job.fmp_key and job.earnings_day != today and (job.earnings_tried is None or now - job.earnings_tried >= RETRY):
+        job.earnings_tried = now
+        end = today + timedelta(days=eventsmod.EARNINGS_DAYS)
+        try:
+            rows = eventsmod.fetch_earnings(job.fmp_key, today, end)
+            filled = db.save_earnings(rows, today, end, now)
+            db.set_feed("earnings", now, True, len(rows))
+            job.earnings_day = today
+            log.info("earnings calendar: %d dates, %d watchlist dates filled", len(rows), filled)
+        except Exception as e:
+            db.rollback()
+            db.set_feed("earnings", now, False, error=f"{type(e).__name__}: {e}"[:300])
+            log.warning("earnings calendar failed: %s", e)
+        db.commit()
+
+
+def run_gold(db: DeskDB, job: GoldJob, notifier: Notifier, now: datetime, macro: eventsmod.Macro | None = None) -> str | None:
     """Fetches the candles that are due within the credit budget, reads them, saves the state and any new
     signal (pushed to the phone once), and settles open signals. Returns the state, or None when nothing was due."""
     c = db.gold_credits(now.astimezone(timezone.utc).date(), goldmod.DEFAULT_CAP)
@@ -249,7 +297,7 @@ def run_gold(db: DeskDB, job: GoldJob, notifier: Notifier, now: datetime) -> str
         db.save_gold_state(now, credits, None, error, step)
         db.commit()
         return None
-    reading = goldmod.read(now, job.c5, job.c15)
+    reading = goldmod.read(now, job.c5, job.c15, macro)
     db.save_gold_state(now, credits, reading, None, step)
     for s in db.open_gold_signals():
         res = goldmod.outcome(s, job.c5, now)
@@ -441,6 +489,13 @@ def main() -> int:
     sec: dict = {}
     gold = GoldJob(env["TWELVE_DATA_API_KEY"]) if env.get("TWELVE_DATA_API_KEY") else None
     calendar_at: datetime | None = None
+    calendars = CalendarJob(env.get("FMP_API_KEY") or None)
+    if not (args.scan or args.report or args.once):
+        try:
+            calendars.macro = db.load_macro()
+        except Exception:
+            db.rollback()
+            log.exception("could not load the stored release calendar")
     tracker = watchdog.MismatchTracker()
     backup_dir = env.get("BACKUP_DIR") or os.path.expanduser("~/desk-config/backups")
     if args.scan:
@@ -511,9 +566,10 @@ def main() -> int:
                 refresh_calendar(broker, now, db)
                 calendar_at = now
             if not args.once and active(now):
-                for job, fn in (("scan", lambda: run_scans(db, broker, now)),
+                for job, fn in (("calendars", lambda: run_calendars(db, calendars, now)),
+                                ("scan", lambda: run_scans(db, broker, now)),
                                 ("news", lambda: news_due(now, db.last_news_check()) and check_news(db, broker, sec, now)),
-                                ("gold", lambda: gold and goldmod.gold_open(now) and run_gold(db, gold, notifier, now))):
+                                ("gold", lambda: gold and goldmod.gold_open(now) and run_gold(db, gold, notifier, now, calendars.macro))):
                     try:
                         fn()
                     except Exception:  # one failing job never stops the fill sync

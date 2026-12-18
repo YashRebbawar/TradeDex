@@ -20,6 +20,7 @@ from datetime import date, datetime, time, timedelta, timezone
 
 import requests
 
+from .events import Macro, release_gate
 from .trade_builder import NY
 
 URL = "https://api.twelvedata.com/time_series"
@@ -44,7 +45,6 @@ SPIKE = 3.0  # a 5-minute candle this many ATRs long means spreads are blown out
 SETTLE = timedelta(seconds=20)  # wait this long after a candle closes before asking for it
 
 ROLLOVER = (time(21, 0), time(22, 0))  # UTC, hard gate
-US_DATA = (time(8, 25), time(8, 45))  # New York: CPI, NFP, PCE, PPI and most US data land at 08:30
 SESSIONS = [  # UTC
     ((time(13, 0), time(17, 0)), "London-New York overlap", "best"),
     ((time(8, 0), time(13, 0)), "London", "ok"),
@@ -290,8 +290,8 @@ def spread_window(now: datetime) -> str | None:
     return None
 
 
-def gates(now: datetime, a5: float | None, a15: float | None, last5: Candle | None) -> list[dict]:
-    utc, ny = now.astimezone(timezone.utc), now.astimezone(NY)
+def gates(now: datetime, a5: float | None, a15: float | None, last5: Candle | None, macro: Macro | None = None) -> list[dict]:
+    utc = now.astimezone(timezone.utc)
     name, quality = session(now)
     stale = last5 is None or now - (last5.at + timedelta(minutes=5)) > timedelta(minutes=15)
     window = spread_window(now)
@@ -307,9 +307,7 @@ def gates(now: datetime, a5: float | None, a15: float | None, last5: Candle | No
          "detail": f"ATR {a15:.2f}" if a15 is not None else "not enough candles"},
         {"name": "Outside rollover (21:00-22:00 UTC)", "hard": True, "ok": not (ROLLOVER[0] <= utc.time() < ROLLOVER[1]),
          "detail": "stop hunts are common in the rollover hour"},
-        {"name": "Outside the 08:30 New York data release", "hard": True,
-         "ok": not (ny.weekday() < 5 and US_DATA[0] <= ny.time() < US_DATA[1]),
-         "detail": "CPI, payrolls, PCE and PPI land at 08:30 ET; check the calendar for FOMC days"},
+        release_gate(now, macro),
         {"name": "Fresh candles", "hard": True, "ok": not stale,
          "detail": "last 5-minute close " + (last5.at + timedelta(minutes=5)).strftime("%H:%M UTC") if last5 else "none"},
         {"name": "Spread not likely wide", "hard": True, "ok": not (window or spike), "detail": spread_detail},
@@ -353,7 +351,7 @@ def _setup(c5: list[Candle], k: float | None, support: float | None, resistance:
     return None
 
 
-def read(now: datetime, c5: list[Candle], c15: list[Candle]) -> Reading:
+def read(now: datetime, c5: list[Candle], c15: list[Candle], macro: Macro | None = None) -> Reading:
     """Applies the skill's framework to the latest closed candles."""
     if not gold_open(now):
         return Reading(now, c5[-1].c if c5 else None, "closed", "Gold is closed (Friday 17:00 to Sunday 18:00 New York, and 17:00-18:00 daily)")
@@ -367,7 +365,7 @@ def read(now: datetime, c5: list[Candle], c15: list[Candle]) -> Reading:
            "ema20_5": r2(ema([c.c for c in c5], 20)), "ema20_15": r2(ema([c.c for c in c15], 20))}
     t15 = trend(c15)
     support, resistance = _levels(price, c5[:-1])
-    g = gates(now, a5, a15, last)
+    g = gates(now, a5, a15, last, macro)
     rd = Reading(now, price, "neutral", "", session(now)[0], t15, r2(support), r2(resistance), ind, g)
     failed = [x for x in g if x["hard"] and not x["ok"]]
     if failed:

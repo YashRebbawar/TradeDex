@@ -7,6 +7,7 @@ import { filterHits, planLink, SETUP_LABEL, staleReason, type ScanFilter } from 
 import type { ScanHit, ScanRun } from "@/lib/types";
 import type { Quote } from "@/lib/market/types";
 import { price } from "@/lib/format";
+import { earningsLabel } from "@/lib/calendar";
 import { IST, NY, formatIn, nyTimeToDate } from "@/lib/market-clock";
 
 const n = (v: string) => (v.trim() === "" ? null : Number(v));
@@ -47,8 +48,9 @@ function Figure({ label, children }: { label: string; children: React.ReactNode 
   );
 }
 
-function HitRow({ hit, run, quote, today, watched }: { hit: ScanHit; run: ScanRun; quote: Quote | undefined; today: string; watched: boolean }) {
+function HitRow({ hit, run, quote, today, watched, earnings }: { hit: ScanHit; run: ScanRun; quote: Quote | undefined; today: string; watched: boolean; earnings?: string }) {
   const stale = staleReason(hit, run, today, quote?.price ?? null);
+  const report = earningsLabel(earnings, today);
   return (
     <li className="grid gap-3 py-4 md:grid-cols-[11rem_1fr_auto] md:items-center md:gap-6">
       <div className="min-w-0">
@@ -69,6 +71,14 @@ function HitRow({ hit, run, quote, today, watched }: { hit: ScanHit; run: ScanRu
           ))}
           <span className="rounded-full bg-panel-2 px-2 py-0.5 text-xs text-muted">{hit.sector}</span>
           {stale && <span className="rounded-full bg-warn/12 px-2 py-0.5 text-xs text-warn">Stale: {stale}</span>}
+          {report && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-xs ${earnings === today ? "bg-loss/12 text-loss" : "bg-warn/12 text-warn"}`}
+              title="From FMP's earnings calendar. The free plan does not say whether it is before the open or after the close."
+            >
+              {report}
+            </span>
+          )}
         </div>
         <dl className="grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-4">
           {run.type === "orb" ? (
@@ -100,7 +110,7 @@ function HitRow({ hit, run, quote, today, watched }: { hit: ScanHit; run: ScanRu
   );
 }
 
-function RunBlock({ title, run, empty, filter, quotes, today, watch }: { title: string; run: ScanRun | null; empty: string; filter: ScanFilter; quotes: Record<string, Quote>; today: string; watch: Set<string> }) {
+function RunBlock({ title, run, empty, filter, quotes, today, watch, earnings }: { title: string; run: ScanRun | null; empty: string; filter: ScanFilter; quotes: Record<string, Quote>; today: string; watch: Set<string>; earnings: Record<string, string> }) {
   const hits = run ? filterHits(run.hits, filter, watch) : [];
   return (
     <section className="glass spotlight rounded-2xl p-5" aria-labelledby={`h-${title}`}>
@@ -125,7 +135,7 @@ function RunBlock({ title, run, empty, filter, quotes, today, watch }: { title: 
           {hits.length ? (
             <ul className="mt-2 divide-y divide-line/70">
               {hits.map((h) => (
-                <HitRow key={h.symbol} hit={h} run={run} quote={quotes[h.symbol]} today={today} watched={watch.has(h.symbol)} />
+                <HitRow key={h.symbol} hit={h} run={run} quote={quotes[h.symbol]} today={today} watched={watch.has(h.symbol)} earnings={earnings[h.symbol]} />
               ))}
             </ul>
           ) : (
@@ -139,7 +149,7 @@ function RunBlock({ title, run, empty, filter, quotes, today, watch }: { title: 
   );
 }
 
-export function ScannerView({ orb, daily, quotes, today, watch, sectors }: { orb: ScanRun | null; daily: ScanRun | null; quotes: Record<string, Quote>; today: string; watch: string[]; sectors: string[] }) {
+export function ScannerView({ orb, daily, quotes, today, watch, sectors, earnings = {} }: { orb: ScanRun | null; daily: ScanRun | null; quotes: Record<string, Quote>; today: string; watch: string[]; sectors: string[]; earnings?: Record<string, string> }) {
   const [minPrice, setMinPrice] = useState("5");
   const [minVolume, setMinVolume] = useState("");
   const [sector, setSector] = useState("");
@@ -184,8 +194,8 @@ export function ScannerView({ orb, daily, quotes, today, watch, sectors }: { orb
           My watchlist only
         </label>
       </fieldset>
-      <RunBlock title="Opening-range breakouts" run={orb} empty={`No opening-range scan today yet. The worker runs it at 9:50 ET (${formatIn(nyTimeToDate(today, 590), IST)} IST), then every 5 minutes until the entry window closes.`} filter={filter} quotes={quotes} today={today} watch={watchSet} />
-      <RunBlock title="Pre-market setups (daily closes)" run={daily} empty={`No pre-market scan yet. The worker runs it once each trading day from 7:00 ET (${formatIn(nyTimeToDate(today, 420), IST)} IST).`} filter={filter} quotes={quotes} today={today} watch={watchSet} />
+      <RunBlock title="Opening-range breakouts" run={orb} empty={`No opening-range scan today yet. The worker runs it at 9:50 ET (${formatIn(nyTimeToDate(today, 590), IST)} IST), then every 5 minutes until the entry window closes.`} filter={filter} quotes={quotes} today={today} watch={watchSet} earnings={earnings} />
+      <RunBlock title="Pre-market setups (daily closes)" run={daily} empty={`No pre-market scan yet. The worker runs it once each trading day from 7:00 ET (${formatIn(nyTimeToDate(today, 420), IST)} IST).`} filter={filter} quotes={quotes} today={today} watch={watchSet} earnings={earnings} />
       <p className="text-xs text-muted">
         A scan is a list of charts that match a rule, not a list of stocks to buy. A hit goes stale once the price moves on: a breakout 1% past its close or back
         inside its range, a daily setup 3% from its close. Bars are 5-minute bars, never tick by tick.

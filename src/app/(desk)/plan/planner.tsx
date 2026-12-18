@@ -2,6 +2,8 @@ import { connection } from "next/server";
 import { plannerContext } from "@/lib/desk/tickets";
 import { PlannerForm, type PlannerPrefill, type SymbolContext } from "@/components/planner-form";
 import { listNews, listWatchlist } from "@/lib/data/scan";
+import { nextEarnings } from "@/lib/data/calendars";
+import { nextDate } from "@/lib/calendar";
 import { ImportPlan } from "@/components/import-plan";
 
 type Search = Record<string, string | string[] | undefined>;
@@ -29,11 +31,14 @@ export async function Planner({ symbol, search = {} }: { symbol: string; search?
   const now = new Date();
   const [{ desk, day, nyDate, brokerKind }, watch] = await Promise.all([plannerContext(now), listWatchlist()]);
   const symbols = [...new Set([...watch.map((w) => w.symbol), ...(symbol ? [symbol] : [])])];
-  const news = await listNews(symbols, new Date(now.getTime() - 2 * 86400_000).toISOString(), now);
+  const [news, fmp] = await Promise.all([
+    listNews(symbols, new Date(now.getTime() - 2 * 86400_000).toISOString(), now),
+    nextEarnings(nyDate, symbols).catch(() => ({}) as Record<string, string>),
+  ]);
   const context: Record<string, SymbolContext> = {};
   for (const s of symbols)
     context[s] = {
-      earnings: watch.find((w) => w.symbol === s)?.nextEarnings ?? null,
+      earnings: nextDate(nyDate, watch.find((w) => w.symbol === s)?.nextEarnings, fmp[s]),
       news: news
         .filter((n) => n.symbol === s || n.touches.includes(s))
         .map((n) => ({ title: n.title, url: n.url, tags: n.tags, publishedAt: n.publishedAt, important: n.important })),

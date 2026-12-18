@@ -462,3 +462,57 @@ class DeskDB:
     def set_gold_outcome(self, sid, result: str, at: datetime, r: float) -> None:
         self.conn.execute("update gold_signals set outcome = %s, outcome_at = %s, result_r = %s where id = %s and user_id = %s",
                           (result, at, r, sid, self.user_id))
+
+    # Calendars ----------------------------------------------------------------------------------
+
+    def save_macro(self, events, fetched_at: datetime) -> None:
+        """Replaces the upcoming releases with the latest calendar; past ones older than 30 days go."""
+        uid = self.user_id
+        self.conn.execute("delete from macro_events where user_id = %s and (at >= %s or at < %s)",
+                          (uid, fetched_at - timedelta(days=1), fetched_at - timedelta(days=30)))
+        with self.conn.cursor() as cur:
+            cur.executemany(
+                """insert into macro_events (user_id, key, at, time_known, name, kind, top, source, fetched_at)
+                   values (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   on conflict (user_id, key) do update set at = excluded.at, time_known = excluded.time_known,
+                     name = excluded.name, kind = excluded.kind, top = excluded.top, source = excluded.source,
+                     fetched_at = excluded.fetched_at""",
+                [(uid, e.key, e.at, e.time_known, e.name, e.kind, e.top, e.source, fetched_at) for e in events])
+
+    def load_macro(self):
+        """The stored calendar, so a restarted worker has it before its first fetch. None when never fetched."""
+        from .events import Macro, MacroEvent
+        feed = self.conn.execute("select fetched_at from calendar_feeds where user_id = %s and feed = 'macro'",
+                                 (self.user_id,)).fetchone()
+        if not feed or feed["fetched_at"] is None:
+            return None
+        rows = self.conn.execute("select key, at, time_known, name, kind, top, source from macro_events where user_id = %s order by at",
+                                 (self.user_id,)).fetchall()
+        return Macro([MacroEvent(**r) for r in rows], feed["fetched_at"])
+
+    def save_earnings(self, rows: list[dict], start: date, end: date, fetched_at: datetime) -> int:
+        """Replaces the dates in [start, end]; dates more than 30 days old go. Then fills Watchlist dates that are
+        empty or already past with the next date found. Returns how many Watchlist rows changed."""
+        uid = self.user_id
+        self.conn.execute("delete from earnings_dates where user_id = %s and ((day between %s and %s) or day < %s)",
+                          (uid, start, end, start - timedelta(days=30)))
+        with self.conn.cursor() as cur:
+            cur.executemany(
+                """insert into earnings_dates (user_id, symbol, day, eps_estimate, fetched_at) values (%s, %s, %s, %s, %s)
+                   on conflict (user_id, symbol, day) do update set eps_estimate = excluded.eps_estimate, fetched_at = excluded.fetched_at""",
+                [(uid, r["symbol"], r["day"], r["eps_estimate"], fetched_at) for r in rows])
+            cur.execute(
+                """update watchlist w set next_earnings = e.day
+                   from (select symbol, min(day) as day from earnings_dates where user_id = %s and day >= %s group by symbol) e
+                   where w.user_id = %s and w.symbol = e.symbol and (w.next_earnings is null or w.next_earnings < %s)""",
+                (uid, start, uid, start))
+            return cur.rowcount
+
+    def set_feed(self, feed: str, at: datetime, ok: bool, rows: int = 0, error: str | None = None) -> None:
+        self.conn.execute(
+            """insert into calendar_feeds (user_id, feed, fetched_at, rows, last_error, updated_at) values (%s, %s, %s, %s, %s, %s)
+               on conflict (user_id, feed) do update set
+                 fetched_at = coalesce(excluded.fetched_at, calendar_feeds.fetched_at),
+                 rows = case when excluded.fetched_at is null then calendar_feeds.rows else excluded.rows end,
+                 last_error = excluded.last_error, updated_at = excluded.updated_at""",
+            (self.user_id, feed, at if ok else None, rows, error, at))

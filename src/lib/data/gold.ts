@@ -136,7 +136,7 @@ function demoGold(now: Date): { state: GoldState; signals: GoldSignal[] } {
         { name: "5-minute ATR at most 8", hard: true, ok: true, detail: "ATR 3.21" },
         { name: "15-minute ATR at most 20", hard: true, ok: true, detail: "ATR 6.07" },
         { name: "Outside rollover (21:00-22:00 UTC)", hard: true, ok: true, detail: "stop hunts are common in the rollover hour" },
-        { name: "Outside the 08:30 New York data release", hard: true, ok: true, detail: "CPI, payrolls, PCE and PPI land at 08:30 ET; check the calendar for FOMC days" },
+        { name: "Outside top US releases", hard: true, ok: true, detail: "next: CPI (Consumer Price Index) at 08:30 ET, entries stop 08:15-08:45 ET" },
         { name: "Fresh candles", hard: true, ok: true, detail: "last 5-minute close just now" },
         { name: "Spread not likely wide", hard: true, ok: true, detail: "estimated from the time of day and the last candle: the free data has no bid and ask" },
         { name: "Liquid session", hard: false, ok: true, detail: "London session" },
