@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type Point = { label: string; value: number; detail: string };
 
@@ -10,10 +10,19 @@ type Point = { label: string; value: number; detail: string };
  */
 export function RChart({ points, kind, title }: { points: Point[]; kind: "line" | "area"; title: string }) {
   const [hover, setHover] = useState<number | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(640);
+  // Draw at the real width, so text and lines keep their size on a phone instead of shrinking with the picture.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(240, Math.round(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   if (points.length === 0) return null;
 
-  const W = 640;
-  const H = 180;
+  const H = W < 480 ? 200 : 180;
   const pad = { l: 40, r: 12, t: 10, b: 22 };
   const values = points.map((p) => p.value);
   const max = Math.max(0, ...values);
@@ -34,7 +43,7 @@ export function RChart({ points, kind, title }: { points: Point[]; kind: "line" 
   const h = hover === null ? null : points[hover];
 
   return (
-    <div className="relative">
+    <div ref={box} className="relative">
       <svg
         viewBox={`0 0 ${W} ${H}`}
         className="w-full touch-none"
@@ -53,7 +62,7 @@ export function RChart({ points, kind, title }: { points: Point[]; kind: "line" 
         {ticks.map((v) => (
           <g key={v}>
             <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="var(--color-line)" strokeWidth={1} strokeDasharray="2 4" />
-            <text x={pad.l - 6} y={y(v) + 4} textAnchor="end" fontSize={10} fill="var(--color-muted)">
+            <text x={pad.l - 6} y={y(v) + 4} textAnchor="end" fontSize={11} fill="var(--color-muted)">
               {v.toFixed(1)}R
             </text>
           </g>
@@ -61,10 +70,10 @@ export function RChart({ points, kind, title }: { points: Point[]; kind: "line" 
         <line x1={pad.l} x2={W - pad.r} y1={y(0)} y2={y(0)} stroke="var(--color-muted)" strokeWidth={1} />
         {kind === "area" && <path d={area} fill={color} fillOpacity={0.12} />}
         <path d={path} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-        <text x={pad.l} y={H - 6} fontSize={10} fill="var(--color-muted)">
+        <text x={pad.l} y={H - 6} fontSize={11} fill="var(--color-muted)">
           {points[0].label}
         </text>
-        <text x={W - pad.r} y={H - 6} fontSize={10} fill="var(--color-muted)" textAnchor="end">
+        <text x={W - pad.r} y={H - 6} fontSize={11} fill="var(--color-muted)" textAnchor="end">
           {points[points.length - 1].label}
         </text>
         {h && hover !== null && (

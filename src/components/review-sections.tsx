@@ -37,7 +37,7 @@ export function WeeklyReportView({ r }: { r: WeeklyReport }) {
   const total = r.modes.reduce((a, m) => a + m.trades, 0);
   if (total === 0) return <Empty>No closed trades this week.</Empty>;
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
       {r.modes.map((m) => (
         <div key={m.mode} className={m.mode === "live" ? "rounded-md border border-loss/40 p-3" : ""}>
           {r.modes.length > 1 && <h3 className={`mb-2 text-sm font-medium capitalize ${m.mode === "live" ? "text-loss" : "text-muted"}`}>{m.mode}</h3>}

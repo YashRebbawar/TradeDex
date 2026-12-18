@@ -63,7 +63,7 @@ async function Review({ searchParams }: { searchParams: PageProps<"/review">["se
   const query = mode === "live" ? "mode=live" : "";
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
       {hasLive && (
         <nav aria-label="Account" className="flex gap-2 text-sm">
           {(["paper", "live"] as const).map((m) => (
@@ -80,7 +80,7 @@ async function Review({ searchParams }: { searchParams: PageProps<"/review">["se
       )}
 
       <Panel title="Weekly report">
-        <div className="grid gap-4">
+        <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
           <WeekPicker week={report} prev={shiftWeek(week, -1)} next={week < thisWeek ? shiftWeek(week, 1) : null} current={week === thisWeek} query={query} />
           <WeeklyReportView r={report} />
           <p className="text-xs text-muted">
