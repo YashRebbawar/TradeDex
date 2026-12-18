@@ -1,6 +1,6 @@
 # Day Trading Desk
 
-A private web app that runs one day trade from setup to exit and keeps an honest record of every trade. This repository holds **Phase 1 (the Journal MVP)**, **Phase 2 (planning and placing orders)**, **Phase 3 (scanner, watchlist, news and replay odds)** and **Phase 4 (review and the locked live switch)** from the website plan.
+A private web app that runs one day trade from setup to exit and keeps an honest record of every trade. This repository holds **Phase 1 (the Journal MVP)**, **Phase 2 (planning and placing orders)**, **Phase 3 (scanner, watchlist, news and replay odds)** and **Phase 4 (review and the locked live switch)** from the website plan, plus **Phase 5: running it for real** (hosting, two-step sign-in).
 
 Phase 1:
 
@@ -36,6 +36,12 @@ Phase 4:
 - **Paper and live kept apart**: separate key variables, a separate broker client per account, tickets that carry their account (a paper ticket cannot be approved once the desk is live, and the reverse), exits sent to the account that holds the position, trades grouped by account, and a red LIVE banner on every page while the desk is live
 - **Connection test** in Settings for the paper and live keys (reads buying power, places nothing)
 
+Phase 5 (running it for real):
+
+- **Two-step sign-in** in Settings: set up an authenticator app (QR code or setup key, then a code to confirm). Every sign-in then asks for a code, and only a session signed in with it can switch to live
+- **Hosting on a Sprite** (`deploy/sprite/`): the web app and the worker as two services on one small machine, behind the Sprite's own sign-in. Secrets go in through a one-time setup form on the Sprite's URL, into a file only the services read (mode 600); web-push keys are made on the machine. The worker finds your user by the sign-in email and creates your Settings row
+- Migration `0005_lock_trigger_functions.sql`: the audit and live-gate trigger functions can no longer be called over the API (clears Supabase's security advisor)
+
 ## Try it in demo mode
 
 ```bash
@@ -47,7 +53,7 @@ Open http://localhost:3000. With no Supabase settings the app runs on in-memory 
 
 ## Set up for real
 
-1. **Supabase**: create a project, then run `supabase/migrations/0001_schema.sql`, `0002_phase2_orders_alerts.sql`, `0003_phase3_scanner_news.sql` and `0004_phase4_review_live.sql`, in that order (SQL editor or `supabase db push`). In Auth settings turn off sign-ups, create your user, enable TOTP MFA, and set the session time-box to 12 hours.
+1. **Supabase**: create a project, then run `supabase/migrations/0001_schema.sql`, `0002_phase2_orders_alerts.sql`, `0003_phase3_scanner_news.sql`, `0004_phase4_review_live.sql` and `0005_lock_trigger_functions.sql`, in that order (SQL editor or `supabase db push`). In Auth settings turn off sign-ups, create your user, enable TOTP MFA, and set the session time-box to 12 hours.
 2. **Web app**: copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `ALLOWED_EMAIL`. For Phase 2 add:
    - `SUPABASE_SERVICE_ROLE_KEY`: the server writes orders with it; the browser can only read them
    - `ALPACA_PAPER_KEY_ID` and `ALPACA_PAPER_SECRET_KEY`: your Alpaca **paper** keys. The app's broker client talks only to `paper-api.alpaca.markets`
@@ -72,6 +78,10 @@ Open http://localhost:3000. With no Supabase settings the app runs on in-memory 
    For alerts also set `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (a `mailto:` address), and for the email fallback `RESEND_API_KEY` and `ALERT_EMAIL_FROM`. Each minute, after the sync, the worker checks open alert rules against Alpaca snapshots. It marks an alert as fired before sending it, so one alert never rings twice. The worker never places, changes or cancels an order.
 
 4. **Live, only after the paper review.** When Settings shows the gate passed, add your Alpaca **live** keys as `ALPACA_LIVE_KEY_ID` / `ALPACA_LIVE_SECRET_KEY` to the web app (it sends approved live orders to `api.alpaca.markets`) and the same two to the worker (it reads live fills, GET only). Keep the paper keys: Review and the gate keep counting paper. Then switch on the Settings page.
+
+### Or: everything on one Sprite
+
+On a new Sprite, clone this repository to `~/desk`, then run `deploy/sprite/bootstrap.sh <supabase url> <anon key> <sprite url>`. It makes web-push keys on the machine, writes the public settings to `~/desk-config/public.env`, installs the worker's packages and builds the app. Add two services: `http` (port 8080) running `deploy/sprite/run-web.sh`, and `worker` running `deploy/sprite/run-worker.sh`. Until `~/desk-config/secrets.env` exists, the Sprite's URL shows a setup form for your sign-in email, the Supabase service role key, the database connection string (Session pooler) and the Alpaca paper keys; after saving it restarts into the app. To change a secret, delete `secrets.env` and restart `http`. Create your user in Supabase (Authentication, Users, Add user, auto-confirm) and turn off new sign-ups first.
 
 ## How trades are built
 
@@ -100,7 +110,7 @@ cd worker && pip install -r requirements-dev.txt && python -m pytest   # trade b
 
 ## Not done yet, and known limits
 
-- **Passkeys.** The plan asks for passkey or TOTP; this build has TOTP. Add passkeys when Supabase Auth supports them for your project.
+- **Passkeys.** The plan asks for passkey or TOTP; this build has TOTP (set it up in Settings). Add passkeys when Supabase Auth supports them for your project.
 - **Holiday list.** NYSE holidays and early closes for 2026–2027 are a fixed list in `src/lib/market-clock.ts`. Check them against the NYSE calendar each year.
 - **The Phase 2 gate is not met yet.** It needs 10 real paper trades placed through the Order desk; Review tracks it. The Phase 1 gate (every fill in the Journal within a minute) also has to be checked against your Alpaca paper account.
 - **The live gate is not met, by design.** It needs 40 reviewed paper trades over at least a month with an average above 0R. Nothing in this build has been run against a live Alpaca account; the live path was tested only with the simulated broker and the database trigger on a local Postgres.

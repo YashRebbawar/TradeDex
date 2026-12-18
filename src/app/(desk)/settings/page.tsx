@@ -7,6 +7,8 @@ import { broker, liveKeysSet } from "@/lib/broker";
 import { LoadingBlock, PageHeader, Panel } from "@/components/ui";
 import { SettingsForm } from "@/components/settings-form";
 import { ConnectionTest, LiveSwitch } from "@/components/live-switch";
+import { TwoStepSignIn } from "@/components/two-step";
+import { twoStepStatus } from "@/lib/data/desk";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -28,6 +30,7 @@ async function SettingsContent() {
   const gate = liveGate(desk.trades, now);
   const demo = isDemo();
   const keys = { paper: broker("paper") !== null, live: liveKeysSet() };
+  const twoStep = await twoStepStatus();
 
   return (
     <div className="grid gap-4">
@@ -55,6 +58,10 @@ async function SettingsContent() {
           Keys live only in server environment variables and the worker&apos;s secrets, never in the browser or the database. Paper and
           live keys are separate variables. Add live keys only after the paper review.
         </p>
+      </Panel>
+
+      <Panel title="Two-step sign-in">
+        <TwoStepSignIn status={twoStep} />
       </Panel>
 
       <Panel title="Paper or live">

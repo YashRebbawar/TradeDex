@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# The http service: the one-time setup form until secrets exist, then the app.
+set -euo pipefail
+cfg=$HOME/desk-config
+cd "$HOME/desk"
+if [ ! -f "$cfg/secrets.env" ]; then
+  exec python3 deploy/sprite/setup_form.py 8080
+fi
+set -a; . "$cfg/public.env"; . "$cfg/vapid.env"; . "$cfg/secrets.env"; set +a
+unset DATABASE_URL VAPID_PRIVATE_KEY   # the web app needs neither
+exec npx next start -p 8080 -H 0.0.0.0

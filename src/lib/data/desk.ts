@@ -317,3 +317,14 @@ export async function auditCountSince(userId: string, action: string, sinceIso: 
   if (error) throw new Error(error.message);
   return count ?? 0;
 }
+
+export type TwoStep = { demo: boolean; enrolledAt: string | null; verifiedSession: boolean };
+
+/** Whether an authenticator app is set up, and whether this session was signed in with it. */
+export async function twoStepStatus(): Promise<TwoStep> {
+  if (isDemo()) return { demo: true, enrolledAt: null, verifiedSession: false };
+  const db = await supabaseServer();
+  const [{ data: list }, { data: aal }] = await Promise.all([db.auth.mfa.listFactors(), db.auth.mfa.getAuthenticatorAssuranceLevel()]);
+  const factor = list?.totp.find((f) => f.status === "verified") ?? null;
+  return { demo: false, enrolledAt: factor?.created_at ?? null, verifiedSession: aal?.currentLevel === "aal2" };
+}
