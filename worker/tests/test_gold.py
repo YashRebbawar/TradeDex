@@ -171,3 +171,16 @@ def test_outcome_before_the_ladder():
     c = lambda m, h, l: Candle(t0 + timedelta(minutes=m), 100, h, l, 100)  # noqa: E731
     assert gold.outcome(sig, [c(5, 101, 94)], t0 + timedelta(minutes=10)) == ("stop", t0 + timedelta(minutes=5), -1.0)
     assert gold.outcome(sig, [c(5, 106, 99), c(10, 111, 101)], t0 + timedelta(minutes=15))[:2] == ("tp2", t0 + timedelta(minutes=10))
+
+
+def test_backtest_replays_a_signal():
+    from desk_worker import backtest
+
+    now = at("2026-12-16 15:00:30")
+    c5, c15 = uptrend_with_bounce(now)
+    last = c5[-1]
+    after = [Candle(last.at + timedelta(minutes=5 * k), 3652, 3652 + 4 * k, 3650 + 4 * k, 3652 + 4 * k) for k in range(1, 12)]
+    trades = backtest.replay(c5 + after, c15)
+    assert trades and trades[0].signal["side"] == "buy" and trades[0].result == "tp3"
+    assert trades[0].net(0) == pytest.approx(2.55)
+    assert "signals" in backtest.summary(trades)[0]

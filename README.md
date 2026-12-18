@@ -135,6 +135,10 @@ The Gold signals page shows spot gold scalping signals, made by the worker from 
 
 **The key.** Put `TWELVE_DATA_API_KEY` in the Sprite's secrets file through the setup form: create `~/desk-config/add-keys`, restart `http`, open the Sprite's address and paste the key. It is never in the browser, the repository or `public.env`; the web app unsets it at start.
 
+**The price shown.** The big number is the close of the last finished 5-minute candle (Twelve Data spot), read about a minute after the close, so a chart that ticks live differs by the move since: a few points in a fast market. Below it, the page shows a live quote from TradingView's public scanner (OANDA's feed, polled every 10 seconds while the tab is open, display only) with its bid-ask spread. Gold futures (COMEX GC1!, and GOLD on some charts) trade about 20 points above spot, so compare with an XAUUSD spot chart.
+
+**Checking the rules.** `python -m desk_worker.backtest --cache ~/bt` replays the rules over the last ~17 days of 5-minute candles (2 credits, then none with the cache) and prints the result per trade for several costs, by setup and by confidence. On 1-18 December 2026, in the hours the worker is awake, 69 signals closed ahead 41% of the time: about +0.04R a trade at 0.5 points of cost and -0.06R at 1 point. That is no edge yet; keep it on paper.
+
 **Credits.** The free plan gives 800 credits a day (reset 00:00 UTC) and 8 a minute; one candle request is one credit. The worker asks for 5-minute candles after each 5-minute close and 15-minute candles after each quarter hour, at most 16 an hour, only while gold is open and the worker is awake (04:00-20:30 New York on weekdays): about 250 on a full day. It keeps its own count against the cap set on the page (default 500, leaving 300 for using the skill by hand), halves its pace when the rest of the day would not fit, and stops until 00:00 UTC at the cap or when Twelve Data says the credits are gone.
 
 ## Calendars

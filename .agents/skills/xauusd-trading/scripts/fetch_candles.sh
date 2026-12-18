@@ -16,7 +16,7 @@ if [ -z "$API_KEY" ]; then
   exit 1
 fi
 
-curl -s "https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=${INTERVAL}&outputsize=${COUNT}&apikey=${API_KEY}" \
+curl -s "https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=${INTERVAL}&outputsize=${COUNT}&timezone=UTC&apikey=${API_KEY}" \
   2>/dev/null | python3 -c "
 import sys, json
 
@@ -37,7 +37,7 @@ try:
     print('=' * 70)
     print(f'XAU/USD {meta.get(\"interval\",\"?\")} - Last {len(values)} Candles (REAL-TIME)')
     print('=' * 70)
-    print(f'{\"Datetime\":<20} {\"Open\":>10} {\"High\":>10} {\"Low\":>10} {\"Close\":>10}')
+    print(f'{\"Datetime (UTC)\":<20} {\"Open\":>10} {\"High\":>10} {\"Low\":>10} {\"Close\":>10}')
     print('-' * 70)
     
     for v in reversed(values):

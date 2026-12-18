@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Empty, LoadingBlock, Meter, PageHeader, Panel } from "@/components/ui";
 import { LiveRefresh } from "@/components/live-refresh";
 import { GoldCapForm } from "@/components/gold-cap";
+import { GoldLivePrice } from "@/components/gold-live";
 import { GOLD_FREE_DAILY, GOLD_LADDER, getGold, type GoldSignal, type GoldState } from "@/lib/data/gold";
 import { IST, NY } from "@/lib/market-clock";
 import { listMacroEvents, getFeeds, type Feed } from "@/lib/data/calendars";
@@ -102,6 +103,10 @@ function Now({ state, now }: { state: GoldState; now: Date }) {
   const st = STATE[state.state ?? "neutral"];
   const ind = state.indicators;
   const age = state.readAt ? Math.round((now.getTime() - new Date(state.readAt).getTime()) / 60_000) : null;
+  // The worker reads each candle a little after it closes, so the candle is the 5 minutes before the read, floored.
+  const closeMs = state.readAt ? Math.floor((new Date(state.readAt).getTime() - 20_000) / 300_000) * 300_000 : 0;
+  const candleStart = closeMs ? new Date(closeMs - 300_000).toISOString() : null;
+  const candleEnd = closeMs ? new Date(closeMs).toISOString() : null;
   return (
     <section className="glass spotlight relative overflow-hidden rounded-[24px] p-5 md:p-7" aria-label="Gold now">
       <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-[radial-gradient(circle,rgba(246,196,83,0.28),transparent_65%)]" />
@@ -115,6 +120,11 @@ function Now({ state, now }: { state: GoldState; now: Date }) {
             <span className="num">{p2(state.price)}</span>
             <span className="ml-2 align-middle text-base font-normal text-muted">XAU/USD</span>
           </p>
+          <p className="mt-1 text-xs text-muted">
+            Close of the {istTime(candleStart)}-{istTime(candleEnd)} IST 5-minute candle (Twelve Data spot). Charts tick live, so they differ by the
+            move since; gold futures (GC1!, GOLD on some charts) sit about 20 above spot.
+          </p>
+          <GoldLivePrice close={state.price} />
           <p className={`mt-3 max-w-[62ch] text-sm ${st.tone}`}>{state.reason}</p>
           <p className="mt-2 text-xs text-muted">
             Read at {istTime(state.readAt)} IST{age !== null && age > 10 ? `, ${age} minutes ago` : ""}. {state.session && `${state.session} session. `}
