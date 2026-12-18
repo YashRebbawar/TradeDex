@@ -143,6 +143,17 @@ def candles(key: str, interval: str, now: datetime, cache: str | None) -> list[C
     return gold.parse(data, interval, now)
 
 
+def _user_id() -> str:
+    """The desk's user, found by the sign-in email the way deploy/sprite/run-worker.sh finds it."""
+    import psycopg
+
+    with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10) as c:
+        row = c.execute("select id::text from auth.users where lower(email) = lower(%s)", (os.environ["ALLOWED_EMAIL"],)).fetchone()
+    if not row:
+        raise SystemExit("no Supabase user with ALLOWED_EMAIL: set DESK_USER_ID")
+    return row[0]
+
+
 def main() -> int:
     from .main import active
 
@@ -170,7 +181,7 @@ def main() -> int:
         saved["frames"][tf] = {**frame_result(trades), "from": sig[0].at.isoformat(), "to": sig[-1].at.isoformat()}
     if args.save:
         from .db import DeskDB
-        db = DeskDB(os.environ["DATABASE_URL"], os.environ["DESK_USER_ID"])
+        db = DeskDB(os.environ["DATABASE_URL"], os.environ.get("DESK_USER_ID") or _user_id())
         db.save_gold_backtest(saved)
         db.commit()
         print("\nsaved for the Gold page")
