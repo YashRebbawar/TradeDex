@@ -1,7 +1,7 @@
 import "server-only";
 import { isTradingDay, nyTimeToDate, zonedParts } from "../market-clock";
 import { demoTrades } from "../data/demo";
-import type { Bar5 } from "../desk/replay";
+import type { Bar5, DailyClose } from "../desk/replay";
 import type { MarketData, Quote } from "./types";
 
 // Demo mode only: made-up 5-minute bars and quotes, the same every time for a
@@ -62,6 +62,13 @@ export class DemoData implements MarketData {
       }
     }
     return out;
+  }
+
+  /** The last 5-minute close of each made-up day, so the daily rules and the bars agree. */
+  async dailyCloses(symbol: string, start: Date, end: Date): Promise<DailyClose[]> {
+    const last = new Map<string, number>();
+    for (const b of await this.bars5m(symbol, start, end)) last.set(zonedParts(new Date(b.t)).date, b.c);
+    return [...last].map(([date, c]) => ({ date, c }));
   }
 
   async quotes(symbols: string[]): Promise<Record<string, Quote>> {

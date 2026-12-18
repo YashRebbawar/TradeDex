@@ -1,5 +1,6 @@
 import "server-only";
-import type { Bar5 } from "../desk/replay";
+import type { Bar5, DailyClose } from "../desk/replay";
+import { zonedParts } from "../market-clock";
 import type { MarketData, Quote } from "./types";
 
 const DATA = "https://data.alpaca.markets";
@@ -43,6 +44,21 @@ export class AlpacaData implements MarketData {
       if (!token) break;
     }
     return out;
+  }
+
+  async dailyCloses(symbol: string, start: Date, end: Date): Promise<DailyClose[]> {
+    const q = new URLSearchParams({
+      timeframe: "1Day",
+      start: start.toISOString(),
+      end: end.toISOString(),
+      limit: "1000",
+      adjustment: "split",
+      feed: this.feed,
+      sort: "asc",
+    });
+    const res = await this.get(`${DATA}/v2/stocks/${encodeURIComponent(symbol)}/bars?${q}`);
+    // A daily bar is stamped at midnight New York time of its trading day.
+    return ((res.bars as { t: string; c: number }[] | null) ?? []).map((b) => ({ date: zonedParts(new Date(b.t)).date, c: b.c }));
   }
 
   async quotes(symbols: string[]): Promise<Record<string, Quote>> {

@@ -1,6 +1,6 @@
 # Day Trading Desk
 
-A private web app that runs one day trade from setup to exit and keeps an honest record of every trade. This repository holds **Phase 1 (the Journal MVP)**, **Phase 2 (planning and placing orders)**, **Phase 3 (scanner, watchlist, news and replay odds)** and **Phase 4 (review and the locked live switch)** from the website plan, plus **Phase 5: running it for real** (hosting, two-step sign-in).
+A private web app that runs one day trade from setup to exit and keeps an honest record of every trade. This repository holds **Phase 1 (the Journal MVP)**, **Phase 2 (planning and placing orders)**, **Phase 3 (scanner, watchlist, news and replay odds)** and **Phase 4 (review and the locked live switch)** from the website plan, plus **Phase 5: running it for real** (hosting, two-step sign-in) and Phases 6–8 (live updates, the watchdog, replay history for every setup).
 
 Phase 1:
 
@@ -23,7 +23,7 @@ Phase 3:
 
 - **Scanner** (`/scanner`): the worker's pre-market scan on daily closes (20-day breakout, bull flag, reclaimed 20-day average, oversold, oversold bounce) and an opening-range scan on 5-minute bars at every 5-minute cutoff from 9:50 ET to the end of your entry window, with trigger time, range, % over the high and volume against the range's bars. Filters for price, volume, sector, setup and your watchlist. A hit is marked **stale** once the price moves on: a breakout 1% past its close or back inside the range, a daily setup 3% from its close, anything from an earlier day. Each hit has **Add to watchlist** and **Plan this** (the Planner opens with the setup, range and entry filled in)
 - **Watchlist** (`/watchlist`): last price, % from yesterday's close and a **MOVING** flag at 3% or more; headlines (Alpaca news) and SEC 8-K filings newest first, tagged earnings, deal, halt, legal or analyst, each story once; the next earnings date you type, with a warning when it is today
-- **Replay** (Planner step 3): 10,000 simulated sessions built from the symbol's own recent full 5-minute sessions (about 60, at least 20), plus the same rule replayed on each real session, shown as odds and a one-line verdict and labelled as a simulation. Seeded, so the same plan gives the same numbers. The result is saved with the plan and shown on the ticket at the Order desk
+- **Replay** (Planner step 3): 10,000 simulated sessions built from the symbol's own recent full 5-minute sessions (about 60, at least 20), plus the same rule replayed on about a year of real sessions for every setup, shown as odds and a one-line verdict and labelled as a simulation. Seeded, so the same plan gives the same numbers. The result is saved with the plan and shown on the ticket at the Order desk
 - Scanner and Review show the Phase 3 gate: the first opening-range scan of a day covers 200 names and finishes by 9:55 ET
 
 Phase 4:
@@ -56,6 +56,12 @@ Phase 7 (the watchdog):
 - **Backups**: **Download a backup now** in Settings gives all your desk data as one JSON file (no keys in it). The worker also writes a copy each trading day after 17:00 New York to `~/desk-config/backups` on the Sprite and keeps 14
 - The worker copies `RESEND_API_KEY` and `ALERT_EMAIL_FROM` into Supabase Vault when it starts, for the database's emails, and ends its read transaction before it sleeps (an open one blocked schema changes)
 - Migration `0007_watchdog.sql`
+
+Phase 8 (the replay for every setup):
+
+- **History for every setup.** The replay's history line used to know the opening-range breakout only. It now replays every setup on about a year (some 250) of the symbol's real sessions. A **level** counts every session. A **20-day breakout**, **bull flag**, **reclaimed 20-day average** or **oversold bounce** counts only the days after a close the scanner would have flagged (the scanner's own daily rules, ported to TypeScript and tested against the Python scanner on 120 price series). Each day the entry sits at the plan's distance from the prior close, with the plan's stop % and target R. A buy above the prior close fills when the price trades through it, or not at all if the stock opens more than 0.2% past it (the gap is counted and said). A buy at or under the prior close fills like a limit order
+- The line says how many sessions were looked at and how many qualified, and calls anything under 10 trades an anecdote, not odds
+- The 10,000 simulated sessions still come from the last ~60 sessions only; the history uses the longer year
 
 ## Try it in demo mode
 
@@ -133,7 +139,7 @@ cd worker && pip install -r requirements-dev.txt && python -m pytest   # trade b
 - **The Phase 3 gate is not checked on a real account yet.** In demo mode the sample scans finish at 9:50, but demo scans never count. Run the worker on a weekday morning and watch Review.
 - **IEX feed.** Alpaca's free IEX feed misses 5-minute bars for thin names: those charts are counted as unusable in the scan, and the replay refuses a symbol with fewer than 20 full sessions. The SIP feed (`ALPACA_FEED=sip`) needs a paid plan.
 - **Earnings dates are typed by hand** on the Watchlist: no free source gives them reliably. The warning only knows what you typed.
-- **The replay's history line** knows the opening-range breakout only. Other setups get the simulated odds without it.
+- **The replay's history** for the daily setups places the entry each day at the plan's distance from that day's prior close; it does not re-draw a level or a flag by hand, so it measures "this kind of day, this kind of entry", not your exact chart. Daily closes come from Alpaca's split-adjusted bars on the same feed.
 - **Scan names.** The universe is a fixed list of 244 liquid US stocks and ETFs; delistings and ticker changes need editing by hand.
 - **Long trades only.** Short selling is not supported.
 - **Realtime** covers Today and the Order desk. Other pages update when you open them.

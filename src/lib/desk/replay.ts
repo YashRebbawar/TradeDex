@@ -8,8 +8,12 @@
 //     it draws a past bar from the same time of day (plus or minus 2 bars) and
 //     scales it to the current price. Stop first, then target; a bar that
 //     touches both counts as the stop.
-//  3. The history: the plan's own rule run again on every pooled session.
-//     That is what really happened, not a simulation.
+//  3. The history: the plan's own rule run again on real past sessions (a longer
+//     stretch than the pool). That is what really happened, not a simulation.
+//     The opening-range breakout replays its range rule. Every other setup takes
+//     the days the scanner's rule would have shown it on (from the daily closes
+//     before each day; any day for "level"), places the entry the same distance
+//     from the prior close as the plan does, and keeps the plan's stop % and R.
 //  4. The verdict weighs the target's R: at 2R the target has to come first in
 //     1 of 3 replays that hit a side just to break even.
 // Draws come from a seeded generator (seed 19), so the same plan and data give
@@ -17,6 +21,7 @@
 
 import { closeMinutes, isTradingDay, zonedParts } from "../market-clock";
 import { round2 } from "../r";
+import { findSetups, MIN_DAILY, SETUP_TAGS } from "./setups";
 
 export const SESSION_BARS = 78;
 export const MIN_SESSIONS = 20;
@@ -29,6 +34,10 @@ const STRONG = 0.15;
 const MANY_NEITHER = 0.4;
 
 export type Bar5 = { t: string; o: number; h: number; l: number; c: number };
+/** A daily close, New York trading date. */
+export type DailyClose = { date: string; c: number };
+/** Fewer past trades than this, and the history says it is an anecdote. */
+export const FEW_TRADES = 10;
 type SlotBar = { o: number; h: number; l: number; c: number };
 type Session = { date: string; bars: SlotBar[] };
 
@@ -51,6 +60,8 @@ export type ReplayPlan = {
 
 export type History = {
   sessions: number;
+  /** Sessions the setup appeared on (the scanner's daily rule); null when every session counts. */
+  eligible: number | null;
   triggered: number;
   target: number;
   stop: number;
@@ -185,18 +196,13 @@ function ruleStop(rule: string, oh: number, ol: number, entry: number, stopPct: 
 }
 
 /** The opening-range breakout rule on every pooled session: entry at the first close above the range, then stop first, then target. */
-export function historyReplay(sessions: Session[], p: ReplayPlan, last: number): History {
-  if (p.setup !== "opening-range breakout") {
-    return {
-      sessions: sessions.length, triggered: 0, target: 0, stop: 0, close: 0, green: 0, avgR: null, rule: null,
-      note: `The history replay knows the opening-range breakout only; this plan's setup is "${p.setup}".`,
-    };
-  }
+export function historyReplay(sessions: Session[], p: ReplayPlan, last: number, daily: DailyClose[] = []): History {
+  if (p.setup !== "opening-range breakout") return setupHistory(sessions, p, last, daily);
   const n = p.orMinutes / 5;
   const targetR = (p.target - p.entry) / (p.entry - p.stop);
   const stopPct = (100 * (p.entry - p.stop)) / p.entry;
   const rule = p.stopRule === "range-midpoint" || p.stopRule === "range-low" ? p.stopRule : "percent";
-  const trades: { outcome: string; R: number }[] = [];
+  const trades: Trade[] = [];
   for (const { bars: D } of sessions) {
     const oh = Math.max(...D.slice(0, n).map((b) => b.h));
     const ol = Math.min(...D.slice(0, n).map((b) => b.l));
@@ -211,33 +217,113 @@ export function historyReplay(sessions: Session[], p: ReplayPlan, last: number):
     const s = ruleStop(rule, oh, ol, e, stopPct);
     const risk = e - s;
     if (risk <= 0) continue;
-    const t = round2(e + targetR * risk);
-    let oc: "target" | "stop" | null = null;
-    for (const b of D.slice(kk + 1, last + 1)) {
-      if (b.l <= s) {
-        oc = "stop";
-        break;
-      }
-      if (b.h >= t) {
-        oc = "target";
-        break;
-      }
-    }
-    const R = oc === "target" ? (t - e) / risk : oc === "stop" ? -1 : (D[last].c - e) / risk;
-    trades.push({ outcome: oc ?? "close", R: Math.round(R * 100) / 100 });
+    trades.push(outcome(D, kk, e, s, round2(e + targetR * risk), last));
   }
+  return tally(sessions.length, null, trades,
+    `${p.orMinutes}-minute range, stop ${rule === "percent" ? `${stopPct.toFixed(2)}% below entry` : rule.replace("-", " ")}, target ${targetR.toFixed(2)}R`);
+}
+
+type Trade = { outcome: "target" | "stop" | "close"; R: number };
+
+/** From the bar after the entry to the last bar: stop first, then target (a bar touching both is the stop); else the close of the last bar. */
+function outcome(D: SlotBar[], kk: number, e: number, s: number, t: number, last: number): Trade {
+  const risk = e - s;
+  let oc: "target" | "stop" | null = null;
+  for (const b of D.slice(kk + 1, last + 1)) {
+    if (b.l <= s) {
+      oc = "stop";
+      break;
+    }
+    if (b.h >= t) {
+      oc = "target";
+      break;
+    }
+  }
+  const R = oc === "target" ? (t - e) / risk : oc === "stop" ? -1 : (D[last].c - e) / risk;
+  return { outcome: oc ?? "close", R: Math.round(R * 100) / 100 };
+}
+
+function tally(sessions: number, eligible: number | null, trades: Trade[], rule: string, extra: string | null = null): History {
   const count = (o: string) => trades.filter((x) => x.outcome === o).length;
+  const few = trades.length > 0 && trades.length < FEW_TRADES ? `Only ${trades.length} past trade${trades.length === 1 ? "" : "s"}: an anecdote, not odds.` : null;
   return {
-    sessions: sessions.length,
+    sessions,
+    eligible,
     triggered: trades.length,
     target: count("target"),
     stop: count("stop"),
     close: count("close"),
     green: trades.filter((x) => x.R > 0).length,
     avgR: trades.length ? Math.round((trades.reduce((a, x) => a + x.R, 0) / trades.length) * 1000) / 1000 : null,
-    rule: `${p.orMinutes}-minute range, stop ${rule === "percent" ? `${stopPct.toFixed(2)}% below entry` : rule.replace("-", " ")}, target ${targetR.toFixed(2)}R`,
-    note: null,
+    rule,
+    note: [extra, few].filter(Boolean).join(" ") || null,
   };
+}
+
+/** Every setup but the breakout: the days the scanner's rule held, the entry at the plan's distance from the prior close. */
+export function setupHistory(sessions: Session[], p: ReplayPlan, last: number, daily: DailyClose[]): History {
+  const closes = [...daily].sort((a, b) => a.date.localeCompare(b.date));
+  const prevIdx = (date: string) => {
+    let lo = 0;
+    let hi = closes.length - 1;
+    let at = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (closes[mid].date < date) {
+        at = mid;
+        lo = mid + 1;
+      } else hi = mid - 1;
+    }
+    return at;
+  };
+  const ref = prevIdx(p.date);
+  if (ref < 0) {
+    return { sessions: sessions.length, eligible: null, triggered: 0, target: 0, stop: 0, close: 0, green: 0, avgR: null, rule: null,
+      note: "No daily closes to place the entry from, so there is no history line." };
+  }
+  const tags = SETUP_TAGS[p.setup] ?? null;
+  const entryPct = p.entry / closes[ref].c - 1;
+  const stopPct = (p.entry - p.stop) / p.entry;
+  const targetR = (p.target - p.entry) / (p.entry - p.stop);
+  const trades: Trade[] = [];
+  let eligible = 0;
+  let gapped = 0;
+  for (const { date, bars: D } of sessions) {
+    const i = prevIdx(date);
+    if (i < 0) continue;
+    if (tags) {
+      if (i + 1 < MIN_DAILY) continue;
+      const found = findSetups(closes.slice(0, i + 1).map((x) => x.c));
+      if (!found.some((t) => tags.includes(t))) continue;
+    }
+    eligible++;
+    const level = round2(closes[i].c * (1 + entryPct));
+    let kk = -1;
+    let fill = 0;
+    for (let k = 0; k <= last; k++) {
+      const b = D[k];
+      if (entryPct > 0 ? b.h >= level : b.l <= level) {
+        // A buy stop above the prior close fills at the level, or the open if it opened a little past it;
+        // more than 0.2% past is a gap over the limit: no fill. A buy below the prior close is a limit.
+        if (entryPct > 0 && b.o > level * 1.002) {
+          gapped++;
+          break;
+        }
+        fill = entryPct > 0 ? Math.max(level, b.o) : Math.min(level, b.o);
+        kk = k;
+        break;
+      }
+    }
+    if (kk < 0) continue;
+    const e = round2(fill);
+    const s = round2(e * (1 - stopPct));
+    if (e - s <= 0) continue;
+    trades.push(outcome(D, kk, e, s, round2(e + targetR * (e - s)), last));
+  }
+  const days = tags ? `days after a close the scanner showed as ${p.setup}` : "every session";
+  const rule = `${days}, entry ${Math.abs(100 * entryPct).toFixed(2)}% ${entryPct > 0 ? "above" : "below"} the prior close watched from the open, stop ${(100 * stopPct).toFixed(2)}% below, target ${targetR.toFixed(2)}R`;
+  const extra = gapped ? `${gapped} day${gapped === 1 ? "" : "s"} gapped past the entry and did not fill.` : null;
+  return tally(sessions.length, tags ? eligible : null, trades, rule, extra);
 }
 
 type Odds = { pTarget: number; pStop: number; pNeither: number; avgR: number; rAtTarget: number };
@@ -295,7 +381,14 @@ export function poolBefore(now: Date): { date: string; before: string } {
   return { date, before };
 }
 
-export function replay(bars: Bar5[], p: ReplayPlan, before: string, demoData = false, replays = REPLAYS): Replay | ReplayError {
+export type ReplayOptions = {
+  /** Daily closes for the setup rules; the history for setups other than the breakout needs them. */
+  daily?: DailyClose[];
+  /** The simulation pools sessions from this date on; the history uses every session in `bars`. */
+  poolFrom?: string;
+};
+
+export function replay(bars: Bar5[], p: ReplayPlan, before: string, demoData = false, replays = REPLAYS, opts: ReplayOptions = {}): Replay | ReplayError {
   if (!(p.stop < p.entry && p.target > p.entry)) return { ok: false, message: "The replay needs a stop below the entry and a target above it." };
   const [uh, um] = p.until.split(":").map(Number);
   const end = closeMinutes(p.date);
@@ -304,7 +397,8 @@ export function replay(bars: Bar5[], p: ReplayPlan, before: string, demoData = f
   const last = (untilMin - OPEN_MIN) / 5 - 1;
   const k = p.entryBar;
   if (last <= k) return { ok: false, message: `Flat-by ${hhmm(untilMin)} leaves nothing to replay after the ${hhmm(OPEN_MIN + 5 * (k + 1))} entry.` };
-  const sessions = fullSessions(bars, before);
+  const all = fullSessions(bars, before);
+  const sessions = opts.poolFrom ? all.filter((x) => x.date >= opts.poolFrom!) : all;
   if (sessions.length < MIN_SESSIONS)
     return { ok: false, message: `Only ${sessions.length} full session(s) of ${p.symbol} in the data; the replay needs at least ${MIN_SESSIONS}. Thin names often miss 5-minute bars on the IEX feed.` };
   const mc = simulate(buildPool(sessions), p.entry, p.stop, p.target, k, last, replays);
@@ -322,7 +416,7 @@ export function replay(bars: Bar5[], p: ReplayPlan, before: string, demoData = f
     poolSessions: sessions.length,
     poolFrom: sessions[0].date,
     poolTo: sessions[sessions.length - 1].date,
-    history: historyReplay(sessions, p, last),
+    history: historyReplay(all, p, last, opts.daily),
     verdict: verdict(mc, until),
     notes: verdictNotes(mc, until),
     note: `A simulation built from ${p.symbol}'s own last ${sessions.length} full sessions. It is not a prediction: earnings, news and halts can do things those sessions never did. Same seed, same numbers.`,

@@ -59,14 +59,19 @@ export function ReplayView({ r }: { r: Replay }) {
       <p>
         <span className="font-medium">History: </span>
         {h.rule ? (
-          h.triggered ? (
-            <>
-              the same rule ({h.rule}) on each of those {h.sessions} real sessions fired {h.triggered} times: {h.target} target, {h.stop} stop, {h.close}{" "}
-              neither. Average R {rMultiple(h.avgR)}.
-            </>
-          ) : (
-            <>the same rule never fired on those {h.sessions} sessions.</>
-          )
+          <>
+            the same rule ({h.rule}) on {h.sessions} real sessions
+            {h.eligible !== null ? <>, {h.eligible} of them after a matching close,</> : null}{" "}
+            {h.triggered ? (
+              <>
+                fired {h.triggered} {h.triggered === 1 ? "time" : "times"}: {h.target} target, {h.stop} stop, {h.close} neither. Average R{" "}
+                {rMultiple(h.avgR)}.
+              </>
+            ) : (
+              <>never fired.</>
+            )}
+            {h.note ? <span className="text-muted"> {h.note}</span> : null}
+          </>
         ) : (
           <span className="text-muted">{h.note}</span>
         )}
