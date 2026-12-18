@@ -2,9 +2,17 @@ import "server-only";
 import { supabaseServer } from "../supabase/server";
 import { currentUserId } from "./desk";
 import { isDemo } from "./index";
+import {
+  GOLD_DEFAULT_WINDOWS,
+  parseWindows,
+  type GoldBacktest,
+  type GoldFrameState,
+  type GoldTimeframe,
+  type GoldWindows,
+} from "../gold-frames";
 
 // Gold (XAU/USD) signals: the worker reads Twelve Data candles and writes gold_state and gold_signals;
-// the browser reads them and sets only the daily credit cap.
+// the browser reads them and sets only the daily credit cap and the hours for each timeframe.
 
 export type GoldGate = { name: string; hard: boolean; ok: boolean; detail: string };
 export type GoldCheck = { check: string; ok: boolean };
@@ -27,10 +35,15 @@ export type GoldState = {
   exhaustedUntil: string | null;
   pace: number | null;
   lastError: string | null;
+  windows: GoldWindows;
+  /** The latest reading of each timeframe, as the worker last made it. */
+  frames: Partial<Record<GoldTimeframe, GoldFrameState>>;
+  backtest: GoldBacktest | null;
 };
 
 export type GoldSignal = {
   id: string;
+  timeframe: GoldTimeframe;
   candleAt: string;
   side: "buy" | "sell";
   setup: string;
@@ -84,6 +97,9 @@ function stateFromRow(r: Row | null): GoldState | null {
     exhaustedUntil: (r.exhausted_until as string) ?? null,
     pace: num(r.pace),
     lastError: (r.last_error as string) ?? null,
+    windows: parseWindows(r.windows),
+    frames: (r.frames as GoldState["frames"]) ?? {},
+    backtest: (r.backtest as GoldBacktest | null) ?? null,
   };
 }
 
@@ -91,6 +107,7 @@ function signalFromRow(r: Row): GoldSignal {
   return {
     id: String(r.id),
     candleAt: String(r.candle_at),
+    timeframe: ((r.timeframe as GoldTimeframe) ?? "5min"),
     side: r.side as GoldSignal["side"],
     setup: String(r.setup),
     entry: Number(r.entry),
@@ -109,13 +126,31 @@ function signalFromRow(r: Row): GoldSignal {
 }
 
 let demoCap = GOLD_DEFAULT_CAP;
+let demoWindows: GoldWindows = { ...GOLD_DEFAULT_WINDOWS, "15min": { on: true, from: "13:30", to: "23:30" } };
+
+/** Made-up backtest rows for the demo: the shape of the real one, not its numbers. */
+function demoBacktest(now: Date): GoldBacktest {
+  const hours = (rs: (number | null)[], n: number[]) =>
+    rs.map((r, i) => ({ from: `${String(i * 3).padStart(2, "0")}:00`, to: `${String(((i + 1) * 3) % 24).padStart(2, "0")}:00`, n: n[i], ahead: r === null ? null : 0.4 + r / 4, r }));
+  const from = new Date(now.getTime() - 226 * 86_400_000).toISOString();
+  const to = now.toISOString();
+  return {
+    at: to,
+    cost: 1,
+    frames: {
+      "5min": { n: 969, ahead: 0.39, r0: -0.05, r: -0.24, from, to, hours: hours([-0.31, -0.28, -0.22, -0.35, -0.12, -0.02, -0.19, -0.26], [88, 95, 110, 102, 131, 150, 160, 133]) },
+      "15min": { n: 284, ahead: 0.41, r0: 0.02, r: -0.08, from, to, hours: hours([-0.2, -0.15, null, -0.11, 0.04, 0.09, -0.05, -0.18], [22, 30, 0, 31, 44, 58, 57, 42]) },
+      "1h": { n: 61, ahead: 0.43, r0: 0.06, r: 0.01, from, to, hours: hours([null, -0.3, 0.1, -0.2, 0.12, 0.18, -0.06, null], [0, 6, 5, 7, 12, 16, 15, 0]) },
+    },
+  };
+}
 
 function demoGold(now: Date): { state: GoldState; signals: GoldSignal[] } {
   const t = (min: number) => new Date(Math.floor(now.getTime() / 300_000) * 300_000 - min * 60_000).toISOString();
   const sig = (i: number, side: "buy" | "sell", setup: string, entry: number, risk: number, outcome: GoldSignal["outcome"], confidence: GoldSignal["confidence"] = "Medium"): GoldSignal => {
     const s = side === "buy" ? 1 : -1;
     return {
-      id: `demo-gold-${i}`, candleAt: t(40 + i * 95), side, setup, entry, stop: entry - s * risk,
+      id: `demo-gold-${i}`, candleAt: t(40 + i * 95), timeframe: i === 1 ? "15min" : "5min", side, setup, entry, stop: entry - s * risk,
       tp1: entry + s * 1.5 * risk, tp2: entry + s * 2.5 * risk, tp3: entry + s * 4 * risk, risk,
       confidence, outcome, outcomeAt: outcome === "open" ? null : t(20 + i * 95),
       resultR: { open: null, tp1: 0.6, tp2: 1.8, tp3: 2.55, stop: -1, expired: 0 }[outcome],
@@ -142,6 +177,13 @@ function demoGold(now: Date): { state: GoldState; signals: GoldSignal[] } {
         { name: "Liquid session", hard: false, ok: true, detail: "London session" },
       ],
       creditsDay: now.toISOString().slice(0, 10), creditsUsed: 142, creditsCap: demoCap, exhaustedUntil: null, pace: 1, lastError: null,
+      windows: demoWindows,
+      frames: {
+        "5min": { at: t(0), state: "watching", reason: "price 3647.72 is within 2 points of 3645.90: waiting for a rejection candle", price: 3647.72, trend: "down" },
+        "15min": { at: t(5), state: "neutral", reason: "no clear level within 3.5 points", price: 3648.1, trend: "down" },
+        "1h": { at: t(45), state: "neutral", reason: "4-hour trend is sideways: no trend to trade with", price: 3651.3, trend: "sideways" },
+      },
+      backtest: demoBacktest(now),
     },
     signals: [
       sig(0, "sell", "Resistance rejection", 3662.4, 5, "open", "High"),
@@ -162,6 +204,21 @@ export async function getGold(now: Date): Promise<{ state: GoldState | null; sig
   if (state.error) throw new Error(state.error.message);
   if (signals.error) throw new Error(signals.error.message);
   return { state: stateFromRow(state.data), signals: (signals.data ?? []).map(signalFromRow), demo: false };
+}
+
+export async function setGoldWindows(w: GoldWindows): Promise<void> {
+  if (isDemo()) {
+    demoWindows = w;
+    return;
+  }
+  const db = await supabaseServer();
+  const userId = await currentUserId();
+  const up = await db.from("gold_state").update({ windows: w }).eq("user_id", userId).select("user_id");
+  if (up.error) throw new Error(up.error.message);
+  if (!up.data?.length) {
+    const ins = await db.from("gold_state").insert({ user_id: userId, windows: w });
+    if (ins.error) throw new Error(ins.error.message);
+  }
 }
 
 export async function setGoldCap(cap: number): Promise<void> {

@@ -204,6 +204,13 @@ class GoldJob:
         self.c15: list[goldmod.Candle] = []
         self.last5: datetime | None = None
         self.last15: datetime | None = None
+        self.last1h: datetime | None = None
+        self.frames: dict = {}
+
+
+# One 15-minute request costs 1 credit at any size, and 700 candles also make the hourly and 4-hour candles
+# for the 1-hour signals, so the extra timeframes cost no extra credits.
+C15_COUNT = 700
 
 
 def gold_hours_left(now: datetime) -> float:
@@ -281,10 +288,12 @@ def run_gold(db: DeskDB, job: GoldJob, notifier: Notifier, now: datetime, macro:
         db.commit()
         return None
     error = None
+    fresh15 = False
     try:
         if want15 or not job.c15:
             credits.used += 1
-            job.c15, job.last15 = job.api.candles("15min", 40, now), now
+            job.c15, job.last15 = job.api.candles("15min", C15_COUNT, now), now
+            fresh15 = True
         credits.used += 1
         job.c5, job.last5 = job.api.candles("5min", 60, now), now
     except goldmod.GoldApiError as e:
@@ -297,23 +306,67 @@ def run_gold(db: DeskDB, job: GoldJob, notifier: Notifier, now: datetime, macro:
         db.save_gold_state(now, credits, None, error, step)
         db.commit()
         return None
-    reading = goldmod.read(now, job.c5, job.c15, macro)
+    win = goldmod.windows(db.gold_windows())
+    reading = goldmod.read(now, job.c5, job.c15[-40:], macro)
+    new = [_keep(job, reading, win, "5min", now)]
+    if fresh15:
+        new += _higher_frames(job, win, now, macro)
     db.save_gold_state(now, credits, reading, None, step)
+    db.save_gold_frames(job.frames)
     for s in db.open_gold_signals():
-        res = goldmod.outcome(s, job.c5, now)
+        tf = s.get("timeframe") or "5min"
+        if tf == "5min":
+            res = goldmod.outcome(s, job.c5, now)
+        elif fresh15:  # 15-minute and 1-hour signals settle on the 15-minute candles
+            res = goldmod.outcome(s, job.c15, now, timedelta(minutes=15))
+        else:
+            continue
         if res:
             db.set_gold_outcome(s["id"], *res)
-    new_id = db.save_gold_signal(reading.signal) if reading.signal else None
+    saved = [(sig, db.save_gold_signal(sig)) for sig in new if sig]
     db.commit()
-    if new_id:
-        sig = reading.signal
+    for sig, new_id in saved:
+        if not new_id:
+            continue
+        f = goldmod.FRAMES[sig["timeframe"]]
         text = (f"{sig['side'].upper()} gold {sig['entry']:.2f}, stop {sig['stop']:.2f}, "
                 f"targets {sig['tp1']:.2f} / {sig['tp2']:.2f} / {sig['tp3']:.2f} (40/30/30%) "
-                f"({sig['setup']}, {sig['confidence']} confidence). Not advice: check the calendar.")
-        _, gone = notifier.push(db.push_subscriptions(), "Gold signal", text, tag=f"gold-{new_id}", url="/gold")
+                f"({f.label} {sig['setup']}, {sig['confidence']} confidence). Not advice: check the calendar.")
+        _, gone = notifier.push(db.push_subscriptions(), f"Gold signal, {f.label}", text, tag=f"gold-{new_id}", url="/gold")
         db.drop_push(gone)
         db.commit()
     return reading.state
+
+
+def _higher_frames(job: GoldJob, win: dict, now: datetime, macro: eventsmod.Macro | None) -> list[dict | None]:
+    """Reads the 15-minute frame at each 15-minute close and the 1-hour frame at each hour close."""
+    out = []
+    fresh = now - timedelta(minutes=15)
+    if job.c15 and job.c15[-1].at + timedelta(minutes=15) > fresh:
+        h1 = goldmod.aggregate(job.c15, 60, now)
+        out.append(_keep(job, goldmod.read(now, job.c15[-goldmod.FRAME_CANDLES:], h1[-40:], macro, goldmod.FRAMES["15min"]),
+                         win, "15min", now))
+        if h1 and h1[-1].at + timedelta(hours=1) > fresh and job.last1h != h1[-1].at:
+            job.last1h = h1[-1].at
+            h4 = goldmod.aggregate(job.c15, 240, now)
+            out.append(_keep(job, goldmod.read(now, h1[-goldmod.FRAME_CANDLES:], h4[-40:], macro, goldmod.FRAMES["1h"]),
+                             win, "1h", now))
+    return out
+
+
+def _keep(job: GoldJob, reading: goldmod.Reading, win: dict, tf: str, now: datetime) -> dict | None:
+    """Records the frame's reading for the page; returns its signal only inside the user's hours for that frame."""
+    w = win[tf]
+    sig, note = reading.signal, ""
+    if sig and not goldmod.in_window(now, w):
+        note = " Signal held back: this timeframe is off." if not w.get("on") else \
+            f" Signal held back: outside your hours ({goldmod.window_text(w)})."
+        sig = reading.signal = None
+        reading.state, reading.reason = "watching", reading.reason + note
+        note = ""
+    job.frames[tf] = {"at": now.isoformat(), "state": reading.state, "reason": reading.reason + note,
+                      "price": reading.price, "trend": reading.trend15}
+    return sig
 
 
 def send_weekly_report(db: DeskDB, notifier: Notifier, now: datetime, monday: str, app_url: str = "") -> bool:

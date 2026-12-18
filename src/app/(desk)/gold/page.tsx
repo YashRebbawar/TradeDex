@@ -5,8 +5,10 @@ import { Empty, LoadingBlock, Meter, PageHeader, Panel } from "@/components/ui";
 import { LiveRefresh } from "@/components/live-refresh";
 import { GoldCapForm } from "@/components/gold-cap";
 import { GoldLivePrice } from "@/components/gold-live";
+import { GoldFramesForm } from "@/components/gold-frames";
+import { GOLD_FRAME, istMinutes, windowText, type GoldWindow } from "@/lib/gold-frames";
 import { GOLD_FREE_DAILY, GOLD_LADDER, getGold, type GoldSignal, type GoldState } from "@/lib/data/gold";
-import { IST, NY } from "@/lib/market-clock";
+import { IST, NY, nyClockTime } from "@/lib/market-clock";
 import { listMacroEvents, getFeeds, type Feed } from "@/lib/data/calendars";
 import { blockWindow, type MacroEvent } from "@/lib/calendar";
 
@@ -62,17 +64,19 @@ async function GoldContent() {
     listMacroEvents(now).catch(() => null),
     getFeeds().catch(() => null),
   ]);
-  const latest = signals[0] ?? null;
-  const open = latest && latest.outcome === "open" ? latest : null;
+  const open = signals.filter((s) => s.outcome === "open");
   return (
     <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
       {demo && <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">Demo data, made up. Prices and signals here are samples.</p>}
       {!state || !state.readAt ? <NotStarted state={state} /> : <Now state={state} now={now} />}
-      {open && <SignalCard s={open} />}
+      {open.map((s) => (
+        <SignalCard key={s.id} s={s} />
+      ))}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.2fr_1fr] [&>*]:min-w-0">
         {state?.readAt ? <Gates state={state} /> : <span className="hidden lg:block" />}
         <Credits state={state} now={now} />
       </div>
+      {state && <Timeframes state={state} now={now} />}
       <Releases events={releases} feed={feeds?.macro ?? null} now={now} />
       <History signals={signals} />
       <p className="text-xs text-muted">
@@ -207,7 +211,7 @@ function SignalCard({ s }: { s: GoldSignal }) {
           <span className={buy ? "text-gain" : "text-loss"}>{buy ? "Buy" : "Sell"}</span> gold, {s.setup.toLowerCase()}
         </h2>
         <p className="text-sm text-muted">
-          {s.confidence} confidence, candle of {istTime(s.candleAt)} IST
+          {GOLD_FRAME[s.timeframe].label} chart, {s.confidence.toLowerCase()} confidence, candle of {istTime(s.candleAt)} IST
         </p>
       </div>
       <dl className={`mt-4 grid grid-cols-2 gap-3 ${ladder ? "md:grid-cols-5" : "md:grid-cols-4"}`}>
@@ -230,10 +234,33 @@ function SignalCard({ s }: { s: GoldSignal }) {
       </ul>
       <p className="mt-3 text-xs text-muted">
         {ladder
-          ? `Hit every target and the trade makes ${(GOLD_LADDER.reduce((a, l) => a + l.share * l.r, 0)).toFixed(2)}R before costs; a stop after the first target still keeps 0.6R. Anything left after 4 hours closes at the market. Stop for the session after two losses in a row.`
+          ? `Hit every target and the trade makes ${(GOLD_LADDER.reduce((a, l) => a + l.share * l.r, 0)).toFixed(2)}R before costs; a stop after the first target still keeps 0.6R. Anything left after ${GOLD_FRAME[s.timeframe].life} closes at the market. Stop for the session after two losses in a row.`
           : "Skill rules once in: move the stop to entry at +2.5 to +3 points; stop for the session after two losses in a row."}
       </p>
     </section>
+  );
+}
+
+const hhmm = (d: Date) => {
+  const m = istMinutes(d);
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
+
+function Timeframes({ state, now }: { state: GoldState; now: Date }) {
+  // The worker runs 04:00-20:30 New York on weekdays; in IST that moves with US daylight saving.
+  const awake: GoldWindow = { on: true, from: hhmm(nyClockTime(now, "04:00")), to: hhmm(nyClockTime(now, "20:30")) };
+  return (
+    <Panel
+      title="Timeframes and hours"
+      aside={<span className="text-xs text-muted">The worker reads gold {windowText(awake)} on weekdays</span>}
+    >
+      <p className="mb-4 max-w-[75ch] text-sm text-muted">
+        Choose which charts send signals and when, in IST. The same rules run on each chart with its own stop size and trend filter; the 15-minute
+        and 1-hour charts come from the same Twelve Data request, so they use no extra credits. Signals outside your hours are still read and shown
+        here, but not saved or pushed.
+      </p>
+      <GoldFramesForm windows={state.windows} frames={state.frames} backtest={state.backtest} awake={awake} />
+    </Panel>
   );
 }
 
@@ -296,10 +323,11 @@ function History({ signals }: { signals: GoldSignal[] }) {
         <Empty>No signals yet. Most 5-minute closes end in no trade; when one matches, it appears here and on your phone if push is on in Alerts.</Empty>
       ) : (
         <div className="-mx-2 overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="w-full min-w-[720px] text-sm">
             <thead className="text-left text-xs text-muted">
               <tr>
                 <th className="px-2 py-2 font-normal">When (IST)</th>
+                <th className="px-2 py-2 font-normal">Chart</th>
                 <th className="px-2 py-2 font-normal">Signal</th>
                 <th className="px-2 py-2 text-right font-normal">Entry</th>
                 <th className="px-2 py-2 text-right font-normal">Stop</th>
@@ -312,6 +340,7 @@ function History({ signals }: { signals: GoldSignal[] }) {
               {signals.map((s) => (
                 <tr key={s.id} className="border-t border-line">
                   <td className="num px-2 py-2 text-muted">{istDay(s.candleAt)} {istTime(s.candleAt)}</td>
+                  <td className="px-2 py-2 text-muted">{GOLD_FRAME[s.timeframe].label}</td>
                   <td className="px-2 py-2">
                     <span className={s.side === "buy" ? "text-gain" : "text-loss"}>{s.side === "buy" ? "Buy" : "Sell"}</span> {s.setup}
                   </td>

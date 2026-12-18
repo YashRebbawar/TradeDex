@@ -17,6 +17,7 @@ import math
 import time as clock
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -40,9 +41,41 @@ SWEEP_MIN, SWEEP_MAX = 3.0, 10.0
 SIGNAL_LIFE = timedelta(hours=4)  # long enough for the third target (4R)
 # Exit ladder (from the metals desk skill): share of the position closed at each target, and its distance in R.
 LADDER = ((0.4, 1.5), (0.3, 2.5), (0.3, 4.0))
-SPIKE = 3.0  # a 5-minute candle this many ATRs long means spreads are blown out
+SPIKE = 3.0  # a candle this many ATRs long means spreads are blown out
+
+
+@dataclass(frozen=True)
+class Frame:
+    """The rules for one signal timeframe. The skill writes them for 5-minute scalping; the 15-minute and
+    1-hour versions scale its point values with the typical candle size (about 1.7x from 5 to 15 minutes and
+    2x from 15 minutes to an hour). Every signal timeframe takes its trend from a timeframe above it."""
+    key: str
+    minutes: int
+    label: str
+    filter_minutes: int
+    filter_label: str
+    base_risk: float
+    max_risk: float
+    atr_max: float
+    filter_atr_max: float
+    near: float
+    sweep: tuple[float, float]
+    life: timedelta
+
+    @property
+    def tol(self) -> float:  # how close to a level counts as a test, and the room beyond a wick for the stop
+        return self.near / 2
+
 
 SETTLE = timedelta(seconds=20)  # wait this long after a candle closes before asking for it
+
+FRAMES = {
+    "5min": Frame("5min", 5, "5-minute", 15, "15-minute", BASE_RISK, MAX_RISK, ATR5_MAX, ATR15_MAX, NEAR_LEVEL,
+                  (SWEEP_MIN, SWEEP_MAX), SIGNAL_LIFE),
+    "15min": Frame("15min", 15, "15-minute", 60, "1-hour", 9.0, 14.0, 14.0, 28.0, 3.5, (5.0, 17.0), timedelta(hours=12)),
+    "1h": Frame("1h", 60, "1-hour", 240, "4-hour", 18.0, 28.0, 28.0, 56.0, 7.0, (10.0, 35.0), timedelta(hours=48)),
+}
+FRAME_CANDLES = 61  # candles a reading uses on its own timeframe; 41 on the filter timeframe
 
 ROLLOVER = (time(21, 0), time(22, 0))  # UTC, hard gate
 SESSIONS = [  # UTC
@@ -290,10 +323,13 @@ def spread_window(now: datetime) -> str | None:
     return None
 
 
-def gates(now: datetime, a5: float | None, a15: float | None, last5: Candle | None, macro: Macro | None = None) -> list[dict]:
+def gates(now: datetime, a5: float | None, a15: float | None, last5: Candle | None, macro: Macro | None = None,
+          frame: Frame = None) -> list[dict]:
+    f = frame or FRAMES["5min"]
     utc = now.astimezone(timezone.utc)
     name, quality = session(now)
-    stale = last5 is None or now - (last5.at + timedelta(minutes=5)) > timedelta(minutes=15)
+    step = timedelta(minutes=f.minutes)
+    stale = last5 is None or now - (last5.at + step) > 3 * step
     window = spread_window(now)
     rng = (last5.h - last5.l) if last5 else None
     spike = rng is not None and a5 is not None and a5 > 0 and rng >= SPIKE * a5
@@ -301,15 +337,15 @@ def gates(now: datetime, a5: float | None, a15: float | None, last5: Candle | No
                      else f"last candle {rng:.1f} points, {rng / a5:.1f}x ATR: a spike widens spreads" if spike
                      else "estimated: no wide-spread window and no spike (the free data has no bid/ask)")
     return [
-        {"name": "5-minute ATR at most 8", "hard": True, "ok": a5 is not None and a5 <= ATR5_MAX,
+        {"name": f"{f.label} ATR at most {f.atr_max:g}", "hard": True, "ok": a5 is not None and a5 <= f.atr_max,
          "detail": f"ATR {a5:.2f}" if a5 is not None else "not enough candles"},
-        {"name": "15-minute ATR at most 20", "hard": True, "ok": a15 is not None and a15 <= ATR15_MAX,
+        {"name": f"{f.filter_label} ATR at most {f.filter_atr_max:g}", "hard": True, "ok": a15 is not None and a15 <= f.filter_atr_max,
          "detail": f"ATR {a15:.2f}" if a15 is not None else "not enough candles"},
         {"name": "Outside rollover (21:00-22:00 UTC)", "hard": True, "ok": not (ROLLOVER[0] <= utc.time() < ROLLOVER[1]),
          "detail": "stop hunts are common in the rollover hour"},
         release_gate(now, macro),
         {"name": "Fresh candles", "hard": True, "ok": not stale,
-         "detail": "last 5-minute close " + (last5.at + timedelta(minutes=5)).strftime("%H:%M UTC") if last5 else "none"},
+         "detail": f"last {f.label} close " + (last5.at + step).strftime("%H:%M UTC") if last5 else "none"},
         {"name": "Spread not likely wide", "hard": True, "ok": not (window or spike), "detail": spread_detail},
         {"name": "Liquid session", "hard": False, "ok": quality != "thin", "detail": f"{name} session"},
     ]
@@ -322,8 +358,10 @@ def _levels(price: float, cs: list[Candle]) -> tuple[float | None, float | None]
     return (max(below) if below else None), (min(above) if above else None)
 
 
-def _setup(c5: list[Candle], k: float | None, support: float | None, resistance: float | None) -> dict | None:
-    """The last closed 5-minute candle against structure from the candles before it."""
+def _setup(c5: list[Candle], k: float | None, support: float | None, resistance: float | None, f: Frame = None) -> dict | None:
+    """The last closed candle against structure from the candles before it."""
+    f = f or FRAMES["5min"]
+    lo, hi = f.sweep
     last, prior = c5[-1], c5[:-1]
     highs, lows = swings(prior[-31:])
     rng = last.h - last.l
@@ -335,24 +373,26 @@ def _setup(c5: list[Candle], k: float | None, support: float | None, resistance:
     swing_high = max(highs[-3:]) if highs else None
 
     # Stop-hunt reversal: a wick sweeps the recent swing by 3-10 points and the candle closes back inside.
-    if swing_low is not None and SWEEP_MIN <= swing_low - last.l <= SWEEP_MAX and last.c > swing_low and (k is None or k < 20):
+    if swing_low is not None and lo <= swing_low - last.l <= hi and last.c > swing_low and (k is None or k < 20):
         return {"side": "buy", "setup": "Stop-hunt reversal", "level": swing_low, "wick": last.l,
                 "why": f"swept the swing low {swing_low:.2f} by {swing_low - last.l:.1f} and closed back above it"}
-    if swing_high is not None and SWEEP_MIN <= last.h - swing_high <= SWEEP_MAX and last.c < swing_high and (k is None or k > 80):
+    if swing_high is not None and lo <= last.h - swing_high <= hi and last.c < swing_high and (k is None or k > 80):
         return {"side": "sell", "setup": "Stop-hunt reversal", "level": swing_high, "wick": last.h,
                 "why": f"swept the swing high {swing_high:.2f} by {last.h - swing_high:.1f} and closed back below it"}
     # Support bounce / resistance rejection: tagged the level and left a rejection wick.
-    if support is not None and last.l <= support + 1.0 and lower_wick >= 0.5 * rng and last.c >= last.l + 0.5 * rng:
+    if support is not None and last.l <= support + f.tol and lower_wick >= 0.5 * rng and last.c >= last.l + 0.5 * rng:
         return {"side": "buy", "setup": "Support bounce", "level": support, "wick": last.l,
                 "why": f"tested support {support:.2f} and left a lower wick of {lower_wick:.1f}"}
-    if resistance is not None and last.h >= resistance - 1.0 and upper_wick >= 0.5 * rng and last.c <= last.h - 0.5 * rng:
+    if resistance is not None and last.h >= resistance - f.tol and upper_wick >= 0.5 * rng and last.c <= last.h - 0.5 * rng:
         return {"side": "sell", "setup": "Resistance rejection", "level": resistance, "wick": last.h,
                 "why": f"tested resistance {resistance:.2f} and left an upper wick of {upper_wick:.1f}"}
     return None
 
 
-def read(now: datetime, c5: list[Candle], c15: list[Candle], macro: Macro | None = None) -> Reading:
-    """Applies the skill's framework to the latest closed candles."""
+def read(now: datetime, c5: list[Candle], c15: list[Candle], macro: Macro | None = None, frame: Frame | None = None) -> Reading:
+    """Applies the skill's framework to the latest closed candles: `c5` on the signal timeframe and `c15` on the
+    filter timeframe above it (5 and 15 minutes unless `frame` says otherwise)."""
+    f = frame or FRAMES["5min"]
     if not gold_open(now):
         return Reading(now, c5[-1].c if c5 else None, "closed", "Gold is closed (Friday 17:00 to Sunday 18:00 New York, and 17:00-18:00 daily)")
     if len(c5) < 30 or len(c15) < 21:
@@ -365,34 +405,34 @@ def read(now: datetime, c5: list[Candle], c15: list[Candle], macro: Macro | None
            "ema20_5": r2(ema([c.c for c in c5], 20)), "ema20_15": r2(ema([c.c for c in c15], 20))}
     t15 = trend(c15)
     support, resistance = _levels(price, c5[:-1])
-    g = gates(now, a5, a15, last, macro)
+    g = gates(now, a5, a15, last, macro, f)
     rd = Reading(now, price, "neutral", "", session(now)[0], t15, r2(support), r2(resistance), ind, g)
     failed = [x for x in g if x["hard"] and not x["ok"]]
     if failed:
         rd.state, rd.reason = "no-trade", "; ".join(f"{x['name']} ({x['detail']})" for x in failed)
         return rd
 
-    s = _setup(c5, k, support, resistance)
+    s = _setup(c5, k, support, resistance, f)
     if s is not None:
         side = 1 if s["side"] == "buy" else -1
         with_trend = (t15 == "up" and side > 0) or (t15 == "down" and side < 0)
         if not with_trend and not (s["setup"] == "Stop-hunt reversal" and t15 == "flat"):
             rd.state = "watching"
-            rd.reason = f"{s['setup']} ({s['why']}), but the 15-minute trend is {t15}: the skill takes 5-minute signals only with it"
+            rd.reason = f"{s['setup']} ({s['why']}), but the {f.filter_label} trend is {t15}: the skill takes {f.label} signals only with it"
             return rd
         entry = price
-        behind = abs(entry - s["wick"]) + 1.0  # a point beyond the wick
-        risk = max(BASE_RISK, behind)
-        if risk > MAX_RISK:
+        behind = abs(entry - s["wick"]) + f.tol  # a little beyond the wick
+        risk = max(f.base_risk, behind)
+        if risk > f.max_risk:
             rd.state = "watching"
-            rd.reason = f"{s['setup']}, but a stop behind the wick needs {risk:.1f} points (more than {MAX_RISK:.0f})"
+            rd.reason = f"{s['setup']}, but a stop behind the wick needs {risk:.1f} points (more than {f.max_risk:.0f})"
             return rd
         rsi5 = ind["rsi5"]
         checks = [
             {"check": "Price at a clear level", "ok": True},
-            {"check": "5-minute ATR at most 8", "ok": True},
+            {"check": f"{f.label} ATR at most {f.atr_max:g}", "ok": True},
             {"check": "Candle confirms", "ok": True},
-            {"check": "15-minute trend agrees", "ok": with_trend},
+            {"check": f"{f.filter_label} trend agrees", "ok": with_trend},
             {"check": "Stop behind structure", "ok": behind <= risk},
             {"check": "Momentum not stretched against it", "ok": rsi5 is None or (rsi5 < 70 if side > 0 else rsi5 > 30)},
         ]
@@ -403,21 +443,21 @@ def read(now: datetime, c5: list[Candle], c15: list[Candle], macro: Macro | None
         rd.reason = f"{s['setup']}: {s['why']}"
         tp = [round(entry + side * r * risk, 2) for _, r in LADDER]
         rd.signal = {
-            "candle_at": last.at, "side": s["side"], "setup": s["setup"], "entry": round(entry, 2),
+            "candle_at": last.at, "timeframe": f.key, "side": s["side"], "setup": s["setup"], "entry": round(entry, 2),
             "stop": round(entry - side * risk, 2), "tp1": tp[0], "tp2": tp[1], "tp3": tp[2],
             "risk": round(risk, 2), "confidence": confidence, "checklist": checks,
-            "reasoning": f"{s['setup']} on the 5-minute chart: price {s['why']}. 15-minute trend {t15}. "
+            "reasoning": f"{s['setup']} on the {f.label} chart: price {s['why']}. {f.filter_label} trend {t15}. "
                          f"Exits: close 40% at 1.5R and move the stop to entry, 30% at 2.5R and move the stop to the first "
                          f"target, the last 30% at 4R. Costs: about {SPREAD:.0f} points of spread and slippage on top of the "
                          f"{risk:.1f}-point stop. Check the economic calendar first.",
         }
         return rd
 
-    near = [x for x in (support, resistance) if x is not None and abs(price - x) <= NEAR_LEVEL]
+    near = [x for x in (support, resistance) if x is not None and abs(price - x) <= f.near]
     extreme = k is not None and (k < 10 or k > 90)
     if near or extreme:
         rd.state = "watching"
-        bits = [f"price {price:.2f} is within {NEAR_LEVEL:.0f} points of {near[0]:.2f}"] if near else []
+        bits = [f"price {price:.2f} is within {f.near:g} points of {near[0]:.2f}"] if near else []
         bits += [f"Stochastic K {k:.0f} is extreme"] if extreme else []
         rd.reason = "; ".join(bits) + ": waiting for a rejection candle"
     else:
@@ -439,7 +479,7 @@ def ladder_r(reached: int, rest_r: float) -> float:
     return round(done + left * rest_r, 3)
 
 
-def outcome(sig: dict, after: list[Candle], now: datetime) -> tuple[str, datetime, float] | None:
+def outcome(sig: dict, after: list[Candle], now: datetime, step: timedelta = timedelta(minutes=5)) -> tuple[str, datetime, float] | None:
     """Follows the exit ladder through the later candles: (result, when, R).
 
     Before the first target the stop is the original one (-1R). After it the stop moves to entry, after the
@@ -453,12 +493,13 @@ def outcome(sig: dict, after: list[Candle], now: datetime) -> tuple[str, datetim
     targets = [sig["tp1"], sig["tp2"], sig["tp3"]]
     stops = [sig["stop"], entry, sig["tp1"]]
     names = ["stop", "tp1", "tp2"]
-    deadline = sig["candle_at"] + timedelta(minutes=5) + SIGNAL_LIFE  # four hours after the signal candle closes
+    f = FRAMES.get(sig.get("timeframe") or "5min", FRAMES["5min"])
+    deadline = sig["candle_at"] + timedelta(minutes=f.minutes) + f.life  # the frame's life after the signal candle closes
     reached, last = 0, None
     for c in after:
         if c.at <= sig["candle_at"]:
             continue
-        if c.at + timedelta(minutes=5) > deadline:
+        if c.at + step > deadline:
             now = max(now, deadline)
             break
         last = c
@@ -496,3 +537,65 @@ def _outcome_v1(sig: dict, after: list[Candle], now: datetime) -> tuple[str, dat
     if now - sig["candle_at"] >= SIGNAL_LIFE:
         return ("tp1", hit1, 1.0) if hit1 else ("expired", now, 0.0)
     return None
+
+
+# Timeframes and the user's hours ----------------------------------------------------------------
+
+IST = ZoneInfo("Asia/Kolkata")
+DEFAULT_WINDOWS = {"5min": {"on": True, "from": "00:00", "to": "00:00"},
+                   "15min": {"on": False, "from": "00:00", "to": "00:00"},
+                   "1h": {"on": False, "from": "00:00", "to": "00:00"}}
+
+
+def aggregate(cs: list[Candle], minutes: int, now: datetime) -> list[Candle]:
+    """Larger candles from smaller ones, on UTC boundaries (hours start at :00, 4-hour candles at 00, 04, ...).
+    Only buckets that have closed by `now` count; a bucket with a gap (the daily break) uses what it has."""
+    step = timedelta(minutes=minutes)
+    out: list[Candle] = []
+    for c in cs:
+        t = c.at.astimezone(timezone.utc)
+        mins = (t.hour * 60 + t.minute) // minutes * minutes
+        start = t.replace(hour=mins // 60, minute=mins % 60, second=0, microsecond=0)
+        if out and out[-1].at == start:
+            p = out[-1]
+            out[-1] = Candle(start, p.o, max(p.h, c.h), min(p.l, c.l), c.c)
+        else:
+            out.append(Candle(start, c.o, c.h, c.l, c.c))
+    return [c for c in out if c.at + step <= now]
+
+
+def _minutes(hhmm: str) -> int:
+    h, m = hhmm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def window_text(w: dict) -> str:
+    return "all day" if w["from"] == w["to"] else f"{w['from']}-{w['to']} IST"
+
+
+def in_window(at: datetime, w: dict | None) -> bool:
+    """Is `at` inside the user's hours for a timeframe? IST, from inclusive, to exclusive; a range that ends
+    before it starts runs past midnight, and equal ends mean all day."""
+    if not w or not w.get("on"):
+        return False
+    try:
+        a, b = _minutes(w["from"]), _minutes(w["to"])
+    except (KeyError, ValueError, AttributeError):
+        return True
+    t = at.astimezone(IST)
+    m = t.hour * 60 + t.minute
+    if a == b:
+        return True
+    return a <= m < b if a < b else (m >= a or m < b)
+
+
+def windows(raw) -> dict:
+    """The saved hours, with defaults for anything missing or malformed."""
+    out = {k: dict(v) for k, v in DEFAULT_WINDOWS.items()}
+    if isinstance(raw, dict):
+        for k in out:
+            v = raw.get(k)
+            if isinstance(v, dict):
+                ok = all(isinstance(v.get(x), str) and len(v[x]) == 5 and v[x][2] == ":" for x in ("from", "to"))
+                out[k] = {"on": bool(v.get("on")), "from": v["from"] if ok else "00:00", "to": v["to"] if ok else "00:00"}
+    return out

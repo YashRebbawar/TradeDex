@@ -194,3 +194,81 @@ def test_outcome_ignores_candles_after_four_hours():
     res = gold.outcome(sig, drift + [late_stop], t0 + timedelta(days=2))
     assert res[0] == "expired" and res[1] == t0 + timedelta(minutes=5, hours=4) and res[2] == pytest.approx(0.2)
     assert gold.outcome(sig, drift[:10], t0 + timedelta(hours=1)) is None  # still open
+
+
+def scaled(cs: list[Candle], now: datetime, time_k: float, price_k: float) -> list[Candle]:
+    """The same chart stretched: `time_k` times longer candles and `price_k` times bigger moves around 3650."""
+    sc = lambda p: 3650 + (p - 3650) * price_k  # noqa: E731
+    return [Candle(now - (now - c.at) * time_k, sc(c.o), sc(c.h), sc(c.l), sc(c.c)) for c in cs]
+
+
+def test_15_minute_frame_reads_the_same_setup_at_its_own_scale():
+    now = at("2026-12-16 15:00:30")
+    c5, c15 = uptrend_with_bounce(now)
+    f = gold.FRAMES["15min"]
+    r = gold.read(now, scaled(c5, now, 3, 2), scaled(c15, now, 4, 2), None, f)
+    assert r.state == "signal", r.reason
+    s = r.signal
+    assert s["timeframe"] == "15min" and s["setup"] == "Support bounce"
+    assert f.base_risk <= s["risk"] <= f.max_risk
+    assert any(g["name"].startswith("15-minute ATR") for g in r.gates)
+    # too big for the 15-minute stop limit: watching, not a signal
+    r = gold.read(now, scaled(c5, now, 3, 3.5), scaled(c15, now, 4, 3.5), None, f)
+    assert r.state == "watching" and r.signal is None
+
+
+def test_5_minute_frame_is_unchanged():
+    assert gold.FRAMES["5min"].tol == pytest.approx(gold.NEAR_LEVEL / 2)
+    now = at("2026-12-16 15:00:30")
+    c5, c15 = uptrend_with_bounce(now)
+    assert gold.read(now, c5, c15).signal["timeframe"] == "5min"
+
+
+def test_aggregate_makes_closed_hourly_candles():
+    now = at("2026-12-16 15:20")
+    cs = series(at("2026-12-16 13:00"), 15, [3600 + i for i in range(9)])  # 13:00 .. 15:00
+    h = gold.aggregate(cs, 60, now)
+    assert [c.at.hour for c in h] == [13, 14]  # 15:00 has not closed
+    assert h[0].o == cs[0].o and h[0].c == cs[3].c
+    assert h[0].h == max(c.h for c in cs[:4]) and h[0].l == min(c.l for c in cs[:4])
+    h4 = gold.aggregate(cs, 240, at("2026-12-16 16:00"))
+    assert [c.at.hour for c in h4] == [12]  # 12:00-16:00 UTC bucket, from what it has
+
+
+def test_windows_in_ist():
+    w = {"on": True, "from": "13:30", "to": "18:30"}  # London hours in IST
+    assert gold.in_window(at("2026-12-16 08:00"), w)  # 13:30 IST
+    assert not gold.in_window(at("2026-12-16 13:00"), w)  # 18:30 IST: the end is excluded
+    assert not gold.in_window(at("2026-12-16 07:59"), w)
+    night = {"on": True, "from": "22:00", "to": "02:00"}  # runs past midnight
+    assert gold.in_window(at("2026-12-16 19:00"), night)  # 00:30 IST
+    assert not gold.in_window(at("2026-12-16 21:00"), night)  # 02:30 IST
+    assert gold.in_window(at("2026-12-16 03:00"), {"on": True, "from": "00:00", "to": "00:00"})  # all day
+    assert not gold.in_window(at("2026-12-16 08:00"), {**w, "on": False})
+    assert gold.window_text(w) == "13:30-18:30 IST" and gold.window_text(gold.DEFAULT_WINDOWS["5min"]) == "all day"
+
+
+def test_windows_fill_defaults():
+    assert gold.windows(None) == gold.DEFAULT_WINDOWS
+    w = gold.windows({"15min": {"on": True, "from": "13:30", "to": "18:30"}, "1h": {"on": True, "from": "bad"}, "x": 1})
+    assert w["5min"] == gold.DEFAULT_WINDOWS["5min"]
+    assert w["15min"] == {"on": True, "from": "13:30", "to": "18:30"}
+    assert w["1h"] == {"on": True, "from": "00:00", "to": "00:00"}
+
+
+def test_backtest_per_frame_and_by_ist_hours():
+    from desk_worker import backtest
+
+    now = at("2026-12-16 15:00:30")
+    c5, c15 = uptrend_with_bounce(now)
+    sig, filt = scaled(c5, now, 3, 2), scaled(c15, now, 4, 2)
+    last = sig[-1]
+    after = [Candle(last.at + timedelta(minutes=15 * k), 3654, 3654 + 8 * k, 3652 + 8 * k, 3654 + 8 * k) for k in range(1, 12)]
+    trades = backtest.replay_frame(gold.FRAMES["15min"], sig + after, filt, sig + after)
+    assert trades and trades[0].signal["timeframe"] == "15min" and trades[0].result == "tp3"
+    res = backtest.frame_result(trades)
+    assert res["n"] == len(trades) and len(res["hours"]) == 8
+    ist = (trades[0].signal["candle_at"] + timedelta(minutes=15)).astimezone(gold.IST).hour
+    row = res["hours"][ist // 3]
+    assert row["n"] >= 1 and row["from"] == f"{ist // 3 * 3:02d}:00"
+    assert sum(r["n"] for r in res["hours"]) == res["n"]

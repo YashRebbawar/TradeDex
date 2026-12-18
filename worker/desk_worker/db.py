@@ -441,20 +441,33 @@ class DeskDB:
              snapshot, credits.day, credits.used, credits.exhausted_until, pace, error),
         )
 
+    def gold_windows(self):
+        row = self.conn.execute("select windows from gold_state where user_id = %s", (self.user_id,)).fetchone()
+        return row["windows"] if row else None
+
+    def save_gold_frames(self, frames: dict) -> None:
+        self.conn.execute("update gold_state set frames = %s where user_id = %s", (Jsonb(frames), self.user_id))
+
+    def save_gold_backtest(self, data: dict) -> None:
+        self.conn.execute(
+            """insert into gold_state (user_id, backtest) values (%s, %s)
+               on conflict (user_id) do update set backtest = excluded.backtest""", (self.user_id, Jsonb(data)))
+
     def save_gold_signal(self, s: dict) -> str | None:
         """Each setup once per candle. Returns the new id, or None when it was already saved."""
         row = self.conn.execute(
-            """insert into gold_signals (user_id, candle_at, side, setup, entry, stop, tp1, tp2, tp3, risk, confidence, checklist, reasoning)
-               values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-               on conflict (user_id, candle_at, setup, side) do nothing returning id""",
-            (self.user_id, s["candle_at"], s["side"], s["setup"], s["entry"], s["stop"], s["tp1"], s["tp2"], s.get("tp3"), s["risk"],
+            """insert into gold_signals (user_id, candle_at, timeframe, side, setup, entry, stop, tp1, tp2, tp3, risk, confidence,
+                                         checklist, reasoning)
+               values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+               on conflict (user_id, timeframe, candle_at, setup, side) do nothing returning id""",
+            (self.user_id, s["candle_at"], s.get("timeframe", "5min"), s["side"], s["setup"], s["entry"], s["stop"], s["tp1"], s["tp2"], s.get("tp3"), s["risk"],
              s["confidence"], Jsonb(s["checklist"]), s["reasoning"]),
         ).fetchone()
         return str(row["id"]) if row else None
 
     def open_gold_signals(self) -> list[dict]:
         rows = self.conn.execute(
-            "select id, candle_at, side, entry, stop, tp1, tp2, tp3 from gold_signals where user_id = %s and outcome = 'open'",
+            "select id, candle_at, timeframe, side, entry, stop, tp1, tp2, tp3 from gold_signals where user_id = %s and outcome = 'open'",
             (self.user_id,),
         ).fetchall()
         return [{**r, **{k: (None if r[k] is None else float(r[k])) for k in ("entry", "stop", "tp1", "tp2", "tp3")}} for r in rows]

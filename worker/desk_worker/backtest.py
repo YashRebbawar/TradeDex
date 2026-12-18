@@ -2,6 +2,11 @@
 
     python -m desk_worker.backtest              # last ~17 days of 5-minute candles: 2 credits
     python -m desk_worker.backtest --cache DIR  # keep the candles in DIR and reuse them (no credits)
+    python -m desk_worker.backtest --cache DIR --all-hours --save  # store the results for the Gold page
+
+Every timeframe is replayed: 5-minute signals on 5-minute candles, 15-minute signals on 15-minute candles, and
+1-hour signals on hourly candles made from the 15-minute ones, each with its own trend filter, then broken
+down by the IST time of day, so the hours for each timeframe can be chosen from what they did.
 
 Each 5-minute close is read exactly as the worker reads it live (the same 61 and 41 candles, 30 seconds after
 the close) and each signal is settled with the exit ladder. The release calendar is not replayed: the fixed
@@ -36,23 +41,72 @@ class Trade:
 
 
 def replay(c5: list[Candle], c15: list[Candle], awake=None) -> list[Trade]:
-    """Signals at each close (only where `awake(t)` is true, when given), settled on the candles after them.
+    """5-minute signals at each close (only where `awake(t)` is true, when given), settled on the candles after them.
     Signals still open at the end are left out."""
-    trades, j = [], 0
-    end = c5[-1].at + timedelta(minutes=5) if c5 else None
-    for i in range(29, len(c5)):  # a reading needs 30 candles; live it gets 61
-        t = c5[i].at + timedelta(minutes=5, seconds=30)
-        while j < len(c15) and c15[j].at + timedelta(minutes=15) <= t:
+    return replay_frame(gold.FRAMES["5min"], c5, c15, c5, awake)
+
+
+def frame_candles(tf: str, c5: list[Candle], c15: list[Candle], now: datetime) -> tuple[list[Candle], list[Candle], list[Candle]]:
+    """The signal, filter and settling candles for a timeframe, as the worker builds them live."""
+    if tf == "5min":
+        return c5, c15, c5
+    h1 = gold.aggregate(c15, 60, now)
+    if tf == "15min":
+        return c15, h1, c15
+    return h1, gold.aggregate(c15, 240, now), c15
+
+
+def replay_frame(f: gold.Frame, sig: list[Candle], filt: list[Candle], settle: list[Candle], awake=None) -> list[Trade]:
+    """Each close of `sig` read as the worker reads it (30 seconds after the close, the same candle counts), and
+    each signal settled on the `settle` candles after it."""
+    trades, j, k = [], 0, 0
+    step = timedelta(minutes=f.minutes)
+    sstep = settle[1].at - settle[0].at if len(settle) > 1 else step
+    end = settle[-1].at + sstep if settle else None
+    n = gold.FRAME_CANDLES
+    for i in range(29, len(sig)):  # a reading needs 30 candles; live it gets 61
+        t = sig[i].at + step + timedelta(seconds=30)
+        while j < len(filt) and filt[j].at + timedelta(minutes=f.filter_minutes) <= t:
             j += 1
+        while k < len(settle) and settle[k].at + sstep <= t:
+            k += 1
         if awake and not awake(t):
             continue
-        s = gold.read(t, c5[max(0, i - 60):i + 1], c15[max(0, j - 41):j]).signal
+        s = gold.read(t, sig[max(0, i - n + 1):i + 1], filt[max(0, j - 41):j], None, f).signal
         if not s:
             continue
-        o = gold.outcome(s, c5[i + 1:], end)
+        o = gold.outcome(s, settle[k:], end, sstep)
         if o:
             trades.append(Trade(s, o[0], o[2]))
     return trades
+
+
+BLOCK = 3  # hours of the IST day per row of the breakdown
+SAVE_COST = 1.0
+
+
+def _ist_hour(s: dict) -> int:
+    """IST hour at which the signal arrives: when its candle closes."""
+    return (s["candle_at"] + timedelta(minutes=gold.FRAMES[s["timeframe"]].minutes)).astimezone(gold.IST).hour
+
+
+def by_hours(trades: list[Trade], cost: float = SAVE_COST) -> list[dict]:
+    """Trades grouped by the IST time of the signal, in 3-hour blocks."""
+    rows = []
+    for h in range(0, 24, BLOCK):
+        v = [t for t in trades if h <= _ist_hour(t.signal) < h + BLOCK]
+        rows.append({"from": f"{h:02d}:00", "to": f"{(h + BLOCK) % 24:02d}:00", "n": len(v),
+                     "ahead": round(sum(t.r > 0 for t in v) / len(v), 3) if v else None,
+                     "r": round(sum(t.net(cost) for t in v) / len(v), 3) if v else None})
+    return rows
+
+
+def frame_result(trades: list[Trade], cost: float = SAVE_COST) -> dict:
+    n = len(trades)
+    return {"n": n, "ahead": round(sum(t.r > 0 for t in trades) / n, 3) if n else None,
+            "r0": round(sum(t.r for t in trades) / n, 3) if n else None,
+            "r": round(sum(t.net(cost) for t in trades) / n, 3) if n else None,
+            "hours": by_hours(trades, cost)}
 
 
 def summary(trades: list[Trade]) -> list[str]:
@@ -95,12 +149,31 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cache", help="folder to keep the candles in and reuse")
     ap.add_argument("--all-hours", action="store_true", help="include hours when the worker is asleep")
+    ap.add_argument("--save", action="store_true", help="store the per-timeframe results for the Gold page")
     args = ap.parse_args()
     now = datetime.now(timezone.utc)
-    key = os.environ["TWELVE_DATA_API_KEY"]
+    key = os.environ.get("TWELVE_DATA_API_KEY", "")
     c5, c15 = candles(key, "5min", now, args.cache), candles(key, "15min", now, args.cache)
-    print(f"5-minute candles {c5[0].at:%Y-%m-%d %H:%M} to {c5[-1].at:%Y-%m-%d %H:%M} UTC")
-    print("\n".join(summary(replay(c5, c15, None if args.all_hours else active))))
+    awake = None if args.all_hours else active
+    saved = {"at": now.isoformat(), "cost": SAVE_COST, "frames": {}}
+    for tf, f in gold.FRAMES.items():
+        sig, filt, settle = frame_candles(tf, c5, c15, now)
+        if len(sig) < 30:
+            print(f"\n{f.label}: not enough candles")
+            continue
+        trades = replay_frame(f, sig, filt, settle, awake)
+        print(f"\n{f.label}: {sig[0].at:%Y-%m-%d} to {sig[-1].at:%Y-%m-%d} UTC")
+        print("\n".join(summary(trades)))
+        for row in by_hours(trades):
+            if row["n"]:
+                print(f"  IST {row['from']}-{row['to']} {row['n']:4}  {row['r']:+.2f}R a trade at {SAVE_COST:g} point")
+        saved["frames"][tf] = {**frame_result(trades), "from": sig[0].at.isoformat(), "to": sig[-1].at.isoformat()}
+    if args.save:
+        from .db import DeskDB
+        db = DeskDB(os.environ["DATABASE_URL"], os.environ["DESK_USER_ID"])
+        db.save_gold_backtest(saved)
+        db.commit()
+        print("\nsaved for the Gold page")
     return 0
 
 
