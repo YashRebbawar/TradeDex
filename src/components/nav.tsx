@@ -16,6 +16,7 @@ export const GROUPS: Group[] = [
     items: [
       { href: "/scanner", label: "Scanner", icon: "scanner" },
       { href: "/watchlist", label: "Watchlist", icon: "watchlist" },
+      { href: "/gold", label: "Gold signals", icon: "gold" },
     ],
   },
   {

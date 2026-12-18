@@ -1,0 +1,164 @@
+import "server-only";
+import { supabaseServer } from "../supabase/server";
+import { currentUserId } from "./desk";
+import { isDemo } from "./index";
+
+// Gold (XAU/USD) signals: the worker reads Twelve Data candles and writes gold_state and gold_signals;
+// the browser reads them and sets only the daily credit cap.
+
+export type GoldGate = { name: string; hard: boolean; ok: boolean; detail: string };
+export type GoldCheck = { check: string; ok: boolean };
+
+export type GoldState = {
+  readAt: string | null;
+  updatedAt: string | null;
+  price: number | null;
+  state: "signal" | "watching" | "neutral" | "no-trade" | "closed" | null;
+  reason: string | null;
+  session: string;
+  trend15: string;
+  support: number | null;
+  resistance: number | null;
+  indicators: Record<string, number | null>;
+  gates: GoldGate[];
+  creditsDay: string | null;
+  creditsUsed: number;
+  creditsCap: number;
+  exhaustedUntil: string | null;
+  pace: number | null;
+  lastError: string | null;
+};
+
+export type GoldSignal = {
+  id: string;
+  candleAt: string;
+  side: "buy" | "sell";
+  setup: string;
+  entry: number;
+  stop: number;
+  tp1: number;
+  tp2: number;
+  risk: number;
+  confidence: "High" | "Medium" | "Low";
+  checklist: GoldCheck[];
+  reasoning: string;
+  outcome: "open" | "tp1" | "tp2" | "stop" | "expired";
+  outcomeAt: string | null;
+};
+
+export const GOLD_FREE_DAILY = 800;
+export const GOLD_DEFAULT_CAP = 500;
+
+type Row = Record<string, unknown>;
+const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+
+function stateFromRow(r: Row | null): GoldState | null {
+  if (!r) return null;
+  const snap = (r.snapshot as Row | null) ?? {};
+  return {
+    readAt: (r.read_at as string) ?? null,
+    updatedAt: (r.updated_at as string) ?? null,
+    price: num(r.price),
+    state: (r.state as GoldState["state"]) ?? null,
+    reason: (r.reason as string) ?? null,
+    session: String(snap.session ?? ""),
+    trend15: String(snap.trend15 ?? "unknown"),
+    support: num(snap.support),
+    resistance: num(snap.resistance),
+    indicators: (snap.indicators as GoldState["indicators"]) ?? {},
+    gates: (snap.gates as GoldGate[]) ?? [],
+    creditsDay: (r.credits_day as string) ?? null,
+    creditsUsed: Number(r.credits_used ?? 0),
+    creditsCap: Number(r.credits_cap ?? GOLD_DEFAULT_CAP),
+    exhaustedUntil: (r.exhausted_until as string) ?? null,
+    pace: num(r.pace),
+    lastError: (r.last_error as string) ?? null,
+  };
+}
+
+function signalFromRow(r: Row): GoldSignal {
+  return {
+    id: String(r.id),
+    candleAt: String(r.candle_at),
+    side: r.side as GoldSignal["side"],
+    setup: String(r.setup),
+    entry: Number(r.entry),
+    stop: Number(r.stop),
+    tp1: Number(r.tp1),
+    tp2: Number(r.tp2),
+    risk: Number(r.risk),
+    confidence: r.confidence as GoldSignal["confidence"],
+    checklist: (r.checklist as GoldCheck[]) ?? [],
+    reasoning: String(r.reasoning ?? ""),
+    outcome: r.outcome as GoldSignal["outcome"],
+    outcomeAt: (r.outcome_at as string) ?? null,
+  };
+}
+
+let demoCap = GOLD_DEFAULT_CAP;
+
+function demoGold(now: Date): { state: GoldState; signals: GoldSignal[] } {
+  const t = (min: number) => new Date(Math.floor(now.getTime() / 300_000) * 300_000 - min * 60_000).toISOString();
+  const sig = (i: number, side: "buy" | "sell", setup: string, entry: number, risk: number, outcome: GoldSignal["outcome"], confidence: GoldSignal["confidence"] = "Medium"): GoldSignal => {
+    const s = side === "buy" ? 1 : -1;
+    return {
+      id: `demo-gold-${i}`, candleAt: t(40 + i * 95), side, setup, entry, stop: entry - s * risk, tp1: entry + s * risk, tp2: entry + s * 2 * risk, risk,
+      confidence, outcome, outcomeAt: outcome === "open" ? null : t(20 + i * 95),
+      checklist: [
+        { check: "Price at a clear level", ok: true }, { check: "5-minute ATR at most 8", ok: true }, { check: "Candle confirms", ok: true },
+        { check: "15-minute trend agrees", ok: true }, { check: "Stop behind structure", ok: true }, { check: "Momentum not stretched against it", ok: confidence === "High" },
+      ],
+      reasoning: `${setup} on the 5-minute chart. Demo data, made up.`,
+    };
+  };
+  return {
+    state: {
+      readAt: t(0), updatedAt: t(0), price: 3647.72, state: "watching",
+      reason: "price 3647.72 is within 2 points of 3645.90: waiting for a rejection candle",
+      session: "London", trend15: "down", support: 3645.9, resistance: 3653.4,
+      indicators: { atr5: 3.21, atr15: 6.07, rsi5: 39.8, rsi15: 32.6, stoch5: 27.1, cci5: -47.2, ema20_5: 3650.58, ema20_15: 3657.23 },
+      gates: [
+        { name: "5-minute ATR at most 8", hard: true, ok: true, detail: "ATR 3.21" },
+        { name: "15-minute ATR at most 20", hard: true, ok: true, detail: "ATR 6.07" },
+        { name: "Outside rollover (21:00-22:00 UTC)", hard: true, ok: true, detail: "stop hunts are common in the rollover hour" },
+        { name: "Outside the 08:30 New York data release", hard: true, ok: true, detail: "CPI, payrolls, PCE and PPI land at 08:30 ET; check the calendar for FOMC days" },
+        { name: "Fresh candles", hard: true, ok: true, detail: "last 5-minute close just now" },
+        { name: "Liquid session", hard: false, ok: true, detail: "London session" },
+      ],
+      creditsDay: now.toISOString().slice(0, 10), creditsUsed: 142, creditsCap: demoCap, exhaustedUntil: null, pace: 1, lastError: null,
+    },
+    signals: [
+      sig(0, "sell", "Resistance rejection", 3662.4, 5, "open", "High"),
+      sig(1, "sell", "Stop-hunt reversal", 3671.1, 6.8, "tp2"),
+      sig(2, "buy", "Support bounce", 3684.0, 5, "stop", "Low"),
+      sig(3, "sell", "Resistance rejection", 3690.6, 5.4, "tp1"),
+    ],
+  };
+}
+
+export async function getGold(now: Date): Promise<{ state: GoldState | null; signals: GoldSignal[]; demo: boolean }> {
+  if (isDemo()) return { ...demoGold(now), demo: true };
+  const db = await supabaseServer();
+  const [state, signals] = await Promise.all([
+    db.from("gold_state").select("*").maybeSingle(),
+    db.from("gold_signals").select("*").order("candle_at", { ascending: false }).limit(100),
+  ]);
+  if (state.error) throw new Error(state.error.message);
+  if (signals.error) throw new Error(signals.error.message);
+  return { state: stateFromRow(state.data), signals: (signals.data ?? []).map(signalFromRow), demo: false };
+}
+
+export async function setGoldCap(cap: number): Promise<void> {
+  if (isDemo()) {
+    demoCap = cap;
+    return;
+  }
+  const db = await supabaseServer();
+  const userId = await currentUserId();
+  const up = await db.from("gold_state").update({ credits_cap: cap }).eq("user_id", userId).select("user_id");
+  if (up.error) throw new Error(up.error.message);
+  if (!up.data?.length) {
+    const ins = await db.from("gold_state").insert({ user_id: userId, credits_cap: cap });
+    if (ins.error) throw new Error(ins.error.message);
+  }
+}

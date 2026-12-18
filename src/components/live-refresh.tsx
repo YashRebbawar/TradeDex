@@ -4,15 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser, supabaseBrowserConfigured } from "@/lib/supabase/browser";
 
-const TABLES = ["trades", "orders", "alerts", "worker_state", "watchdog_events"] as const;
+const TABLES = ["trades", "orders", "alerts", "worker_state", "watchdog_events"];
 const MIN_GAP_MS = 3_000;
 
 /**
  * Keeps a page current: when the worker writes a fill, a trade, an order or an alert,
  * Supabase Realtime tells the browser and the page reloads its data (no full page load).
  */
-export function LiveRefresh() {
+export function LiveRefresh({ tables = TABLES }: { tables?: string[] }) {
   const router = useRouter();
+  const key = tables.join(",");
   // The public Supabase settings are built into the page, so server and browser agree on this.
   const [state, setState] = useState<"off" | "connecting" | "live">(() => (supabaseBrowserConfigured() ? "connecting" : "off"));
   const last = useRef(0);
@@ -31,8 +32,8 @@ export function LiveRefresh() {
         router.refresh();
       }, wait);
     };
-    let channel = db.channel("desk-today");
-    for (const table of TABLES) channel = channel.on("postgres_changes", { event: "*", schema: "public", table }, refresh);
+    let channel = db.channel(`desk-${key}`);
+    for (const table of key.split(",")) channel = channel.on("postgres_changes", { event: "*", schema: "public", table }, refresh);
     channel.subscribe((status: string) => setState(status === "SUBSCRIBED" ? "live" : status === "CLOSED" ? "off" : "connecting"));
     // Catch up after the tab was hidden, when changes may have been missed.
     const onVisible = () => document.visibilityState === "visible" && refresh();
@@ -42,7 +43,7 @@ export function LiveRefresh() {
       if (timer.current) clearTimeout(timer.current);
       void db.removeChannel(channel);
     };
-  }, [router]);
+  }, [router, key]);
 
   if (state === "off") return null;
   return (

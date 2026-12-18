@@ -1,0 +1,135 @@
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+
+from desk_worker import gold
+from desk_worker.gold import Candle, Credits
+
+UTC = timezone.utc
+
+
+def at(s: str) -> datetime:
+    return datetime.fromisoformat(s).replace(tzinfo=UTC)
+
+
+def test_gold_hours():
+    assert gold.gold_open(at("2026-12-16 15:00"))  # Wednesday
+    assert not gold.gold_open(at("2026-12-16 22:30"))  # 17:30 New York: daily break
+    assert not gold.gold_open(at("2026-12-18 22:30"))  # Friday after 17:00 New York
+    assert not gold.gold_open(at("2026-12-19 12:00"))  # Saturday
+    assert not gold.gold_open(at("2026-12-20 22:00"))  # Sunday 17:00 New York
+    assert gold.gold_open(at("2026-12-20 23:30"))  # Sunday 18:30 New York
+
+
+def test_due_waits_for_the_close_to_settle():
+    assert not gold.due(at("2026-12-16 15:05:10"), at("2026-12-16 15:00:25"), 5)  # 15:05 close not settled yet
+    assert gold.due(at("2026-12-16 15:05:30"), at("2026-12-16 15:00:25"), 5)
+    assert not gold.due(at("2026-12-16 15:08:00"), at("2026-12-16 15:05:30"), 5)
+    assert gold.due(at("2026-12-16 15:15:30"), at("2026-12-16 15:00:30"), 15)
+    assert gold.due(at("2026-12-16 15:15:30"), None, 15)
+
+
+def test_credits_roll_and_pace():
+    c = Credits(date(2026, 12, 15), 700, 500)
+    c.roll(at("2026-12-16 10:00"))
+    assert (c.day, c.used) == (date(2026, 12, 16), 0)
+    assert gold.pace(c, at("2026-12-16 10:00"), 14) == 1  # 14 h x 16 = 224 <= 500
+    c.used = 400
+    assert gold.pace(c, at("2026-12-16 10:00"), 14) == 2  # 100 left, 224 needed: half pace
+    c.used = 500
+    assert gold.pace(c, at("2026-12-16 10:00"), 14) == 0  # cap reached
+    c = Credits(date(2026, 12, 16), 10, 900)
+    assert c.left() == 790  # never above the free plan's 800
+    c.exhausted_until = at("2026-12-17 00:00")
+    assert gold.pace(c, at("2026-12-16 10:00"), 1) == 0
+
+
+def test_parse_drops_the_forming_candle_and_flags_credits():
+    data = {"values": [
+        {"datetime": "2026-12-16 15:05:00", "open": "1", "high": "2", "low": "0.5", "close": "1.5"},
+        {"datetime": "2026-12-16 15:00:00", "open": "1", "high": "2", "low": "0.5", "close": "1.2"},
+    ]}
+    cs = gold.parse(data, "5min", at("2026-12-16 15:07"))
+    assert [c.at for c in cs] == [at("2026-12-16 15:00")]
+    with pytest.raises(gold.GoldApiError) as e:
+        gold.parse({"status": "error", "code": 429, "message": "You have run out of API credits for the day."}, "5min", at("2026-12-16 15:07"))
+    assert e.value.out_of_credits
+    with pytest.raises(gold.GoldApiError) as e:
+        gold.parse({"status": "error", "code": 429, "message": "You have run out of API credits for the current minute."}, "5min", at("2026-12-16 15:07"))
+    assert not e.value.out_of_credits
+
+
+def series(start: datetime, minutes: int, closes: list[float], wiggle: float = 1.0) -> list[Candle]:
+    out, prev = [], closes[0]
+    for i, c in enumerate(closes):
+        out.append(Candle(start + timedelta(minutes=minutes * i), prev, max(prev, c) + wiggle, min(prev, c) - wiggle, c))
+        prev = c
+    return out
+
+
+def test_indicators():
+    up = series(at("2026-12-16 00:00"), 15, [3600 + i for i in range(40)])
+    assert gold.trend(up) == "up"
+    assert gold.rsi(up) == 100.0
+    assert gold.atr(up) == pytest.approx(3.0, abs=0.01)
+    down = series(at("2026-12-16 00:00"), 15, [3640 - i for i in range(40)])
+    assert gold.trend(down) == "down"
+
+
+def uptrend_with_bounce(now: datetime) -> tuple[list[Candle], list[Candle]]:
+    """15-minute uptrend; on 5 minutes a dip makes a swing low at 3650, a rally, then a pullback that tags 3650
+    and closes near its high."""
+    c15 = series(now - timedelta(minutes=15 * 41), 15, [3600 + 1.2 * i for i in range(40)])
+    closes = [3660 + (i % 4) for i in range(20)] + [3657, 3654, 3651, 3654, 3657, 3660, 3663, 3664, 3662, 3659, 3656, 3654]
+    c5 = series(now - timedelta(minutes=5 * (len(closes) + 1)), 5, closes, 0.6)
+    # the swing low: one bar dips to 3650.0
+    i = 22
+    c5[i] = Candle(c5[i].at, c5[i].o, c5[i].h, 3650.0, c5[i].c)
+    last = c5[-1]
+    c5.append(Candle(last.at + timedelta(minutes=5), 3653.5, 3655.6, 3650.4, 3655.2))  # tag and reject
+    return c5, c15
+
+
+def test_support_bounce_signal_with_trend():
+    now = at("2026-12-16 15:00:30")  # overlap session, Wednesday
+    c5, c15 = uptrend_with_bounce(now)
+    r = gold.read(now, c5, c15)
+    assert r.state == "signal", r.reason
+    s = r.signal
+    assert s["side"] == "buy" and s["setup"] == "Support bounce"
+    assert s["stop"] < 3650.4 < s["entry"]
+    assert s["tp1"] - s["entry"] == pytest.approx(s["risk"])
+    assert s["tp2"] - s["entry"] == pytest.approx(2 * s["risk"])
+    assert 5.0 <= s["risk"] <= 8.0
+
+
+def test_signal_against_the_trend_is_only_watching():
+    now = at("2026-12-16 15:00:30")
+    c5, _ = uptrend_with_bounce(now)
+    c15 = series(now - timedelta(minutes=15 * 41), 15, [3700 - 1.2 * i for i in range(40)])
+    r = gold.read(now, c5, c15)
+    assert r.state == "watching" and "15-minute trend is down" in r.reason
+
+
+def test_hard_gates():
+    c5, c15 = uptrend_with_bounce(at("2026-12-16 21:30:30"))
+    r = gold.read(at("2026-12-16 21:30:30"), c5, c15)  # rollover hour
+    assert r.state == "no-trade" and "rollover" in r.reason
+    c5, c15 = uptrend_with_bounce(at("2026-12-16 13:35:30"))  # 08:35 New York
+    assert gold.read(at("2026-12-16 13:35:30"), c5, c15).state == "no-trade"
+    c5, c15 = uptrend_with_bounce(at("2026-12-16 15:00:30"))
+    r = gold.read(at("2026-12-16 15:40:00"), c5, c15)  # candles 40 minutes old
+    assert r.state == "no-trade" and "Fresh candles" in r.reason
+    assert gold.read(at("2026-12-19 12:00"), c5, c15).state == "closed"
+
+
+def test_outcome():
+    t0 = at("2026-12-16 15:00")
+    sig = {"candle_at": t0, "side": "buy", "entry": 100.0, "stop": 95.0, "tp1": 105.0, "tp2": 110.0}
+    c = lambda m, h, l: Candle(t0 + timedelta(minutes=m), 100, h, l, 100)  # noqa: E731
+    assert gold.outcome(sig, [c(5, 101, 94)], t0 + timedelta(minutes=10)) == ("stop", t0 + timedelta(minutes=5))
+    assert gold.outcome(sig, [c(5, 106, 99), c(10, 111, 101)], t0 + timedelta(minutes=15)) == ("tp2", t0 + timedelta(minutes=10))
+    assert gold.outcome(sig, [c(5, 106, 99), c(10, 104, 99.5)], t0 + timedelta(minutes=15)) == ("tp1", t0 + timedelta(minutes=5))
+    assert gold.outcome(sig, [c(5, 106, 96)], t0 + timedelta(minutes=10)) is None  # still open after the first target
+    assert gold.outcome(sig, [c(5, 101, 99)], t0 + timedelta(hours=3))[0] == "expired"
+    assert gold.outcome(sig, [c(5, 106, 94)], t0 + timedelta(minutes=10))[0] == "stop"  # both in one candle

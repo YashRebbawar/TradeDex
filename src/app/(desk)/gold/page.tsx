@@ -1,0 +1,296 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { connection } from "next/server";
+import { Empty, LoadingBlock, Meter, PageHeader, Panel } from "@/components/ui";
+import { LiveRefresh } from "@/components/live-refresh";
+import { GoldCapForm } from "@/components/gold-cap";
+import { GOLD_FREE_DAILY, getGold, type GoldSignal, type GoldState } from "@/lib/data/gold";
+import { IST } from "@/lib/market-clock";
+
+export const metadata: Metadata = { title: "Gold signals" };
+
+const COST = 3; // spread and slippage in points, as the skill tells you to expect
+
+const STATE: Record<NonNullable<GoldState["state"]>, { label: string; tone: string; dot: string }> = {
+  signal: { label: "Signal", tone: "text-gain", dot: "bg-gain" },
+  watching: { label: "Watching", tone: "text-warn", dot: "bg-warn" },
+  neutral: { label: "Neutral", tone: "text-ink", dot: "bg-muted" },
+  "no-trade": { label: "No trade", tone: "text-loss", dot: "bg-loss" },
+  closed: { label: "Market closed", tone: "text-muted", dot: "bg-muted" },
+};
+
+const OUTCOME: Record<GoldSignal["outcome"], { label: string; tone: string }> = {
+  open: { label: "Open", tone: "text-accent" },
+  tp1: { label: "First target", tone: "text-gain" },
+  tp2: { label: "Second target", tone: "text-gain" },
+  stop: { label: "Stopped", tone: "text-loss" },
+  expired: { label: "Expired", tone: "text-muted" },
+};
+
+const p2 = (n: number | null | undefined) => (n === null || n === undefined ? "–" : n.toFixed(2));
+const istTime = (iso: string | null) =>
+  iso ? new Intl.DateTimeFormat("en-IN", { timeZone: IST, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso)) : "–";
+const istDay = (iso: string) => new Intl.DateTimeFormat("en-IN", { timeZone: IST, day: "numeric", month: "short" }).format(new Date(iso));
+
+export default function GoldPage() {
+  return (
+    <>
+      <PageHeader title="Gold signals">
+        <LiveRefresh tables={["gold_state", "gold_signals"]} />
+      </PageHeader>
+      <Suspense fallback={<LoadingBlock />}>
+        <GoldContent />
+      </Suspense>
+    </>
+  );
+}
+
+async function GoldContent() {
+  await connection();
+  const now = new Date();
+  const { state, signals, demo } = await getGold(now);
+  const latest = signals[0] ?? null;
+  const open = latest && latest.outcome === "open" ? latest : null;
+  return (
+    <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
+      {demo && <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">Demo data, made up. Prices and signals here are samples.</p>}
+      {!state || !state.readAt ? <NotStarted state={state} /> : <Now state={state} now={now} />}
+      {open && <SignalCard s={open} />}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.2fr_1fr] [&>*]:min-w-0">
+        {state?.readAt ? <Gates state={state} /> : <span className="hidden lg:block" />}
+        <Credits state={state} now={now} />
+      </div>
+      <History signals={signals} />
+      <p className="text-xs text-muted">
+        A signal is a fixed reading of the skill&apos;s rules, not a forecast. With a 5-point stop and about {COST} points of spread and slippage, most of the
+        time the right answer is no trade. Check the economic calendar before any entry, and paper trade until the history below shows an edge.
+      </p>
+    </div>
+  );
+}
+
+function NotStarted({ state }: { state: GoldState | null }) {
+  return (
+    <Panel title="Not running yet">
+      <div className="grid gap-3 text-sm">
+        <p>The worker reads gold once it has your Twelve Data key. It never goes in the browser or the repository; it lives in the Sprite&apos;s secrets file, which only the worker reads.</p>
+        <ol className="grid list-decimal gap-1.5 pl-5 text-muted">
+          <li>Copy your key from twelvedata.com, under API Keys.</li>
+          <li>Open the Sprite&apos;s address: while the key form is on, it shows the optional keys.</li>
+          <li>Paste the key into &ldquo;Twelve Data API key&rdquo; and save. The worker restarts and reads gold from the next 5-minute close.</li>
+        </ol>
+        {state?.lastError && <p className="text-loss">Last error: {state.lastError}</p>}
+      </div>
+    </Panel>
+  );
+}
+
+function Now({ state, now }: { state: GoldState; now: Date }) {
+  const st = STATE[state.state ?? "neutral"];
+  const ind = state.indicators;
+  const age = state.readAt ? Math.round((now.getTime() - new Date(state.readAt).getTime()) / 60_000) : null;
+  return (
+    <section className="glass spotlight relative overflow-hidden rounded-[24px] p-5 md:p-7" aria-label="Gold now">
+      <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-[radial-gradient(circle,rgba(246,196,83,0.28),transparent_65%)]" />
+      <div className="relative grid gap-6 md:grid-cols-[1fr_auto]">
+        <div className="min-w-0">
+          <p className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-1 text-xs">
+            <span className={`size-2 rounded-full ${st.dot}`} aria-hidden />
+            {st.label}
+          </p>
+          <p className="mt-4 font-display text-[2.6rem] font-semibold leading-none tracking-tight md:text-[3.4rem]">
+            <span className="num">{p2(state.price)}</span>
+            <span className="ml-2 align-middle text-base font-normal text-muted">XAU/USD</span>
+          </p>
+          <p className={`mt-3 max-w-[62ch] text-sm ${st.tone}`}>{state.reason}</p>
+          <p className="mt-2 text-xs text-muted">
+            Read at {istTime(state.readAt)} IST{age !== null && age > 10 ? `, ${age} minutes ago` : ""}. {state.session && `${state.session} session. `}
+            15-minute trend {state.trend15}.
+          </p>
+          {state.lastError && <p className="mt-2 text-xs text-loss">Last request failed: {state.lastError}</p>}
+        </div>
+        <Ladder price={state.price} support={state.support} resistance={state.resistance} />
+      </div>
+      <dl className="relative mt-6 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line pt-5 text-sm sm:grid-cols-4">
+        <Fig label="ATR 5m / 15m" value={`${p2(ind.atr5)} / ${p2(ind.atr15)}`} />
+        <Fig label="RSI 5m / 15m" value={`${ind.rsi5?.toFixed(0) ?? "–"} / ${ind.rsi15?.toFixed(0) ?? "–"}`} />
+        <Fig label="Stochastic K 5m" value={ind.stoch5?.toFixed(0) ?? "–"} />
+        <Fig label="CCI 5m" value={ind.cci5?.toFixed(0) ?? "–"} />
+      </dl>
+    </section>
+  );
+}
+
+function Fig({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <dt className="text-xs text-muted">{label}</dt>
+      <dd className="num mt-0.5 font-medium">{value}</dd>
+    </div>
+  );
+}
+
+/** Resistance above, support below, the price between them at its real distance. */
+function Ladder({ price, support, resistance }: { price: number | null; support: number | null; resistance: number | null }) {
+  if (price === null || (support === null && resistance === null)) return null;
+  const top = resistance ?? price + 5;
+  const bottom = support ?? price - 5;
+  const span = Math.max(top - bottom, 0.01);
+  const at = Math.min(1, Math.max(0, (top - price) / span));
+  return (
+    <div className="flex h-44 w-48 items-stretch gap-3 self-center" role="img" aria-label={`Price ${p2(price)}, resistance ${p2(resistance)}, support ${p2(support)}`}>
+      <div className="relative w-2 rounded-full bg-gradient-to-b from-loss/60 via-panel-2 to-gain/60">
+        <span className="absolute left-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-warn shadow-[0_0_14px_rgba(246,196,83,0.8)] ring-2 ring-bg" style={{ top: `${at * 100}%` }} />
+      </div>
+      <div className="relative flex-1 text-xs">
+        <span className="absolute top-0 -translate-y-1/2">
+          <span className="text-muted">Resistance </span>
+          <span className="num">{p2(resistance)}</span>
+        </span>
+        <span className="absolute -translate-y-1/2 font-medium text-warn" style={{ top: `${at * 100}%` }}>
+          <span className="num">{p2(price)}</span>
+        </span>
+        <span className="absolute bottom-0 translate-y-1/2">
+          <span className="text-muted">Support </span>
+          <span className="num">{p2(support)}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function SignalCard({ s }: { s: GoldSignal }) {
+  const buy = s.side === "buy";
+  const levels = [
+    { label: "Entry", value: s.entry, note: "the close of the signal candle" },
+    { label: "Stop", value: s.stop, note: `${s.risk.toFixed(1)} points, about ${(s.risk + COST).toFixed(1)} with costs` },
+    { label: "First target", value: s.tp1, note: `1R, nets about ${Math.max(s.risk - COST, 0).toFixed(1)}` },
+    { label: "Second target", value: s.tp2, note: `2R, nets about ${(2 * s.risk - COST).toFixed(1)}` },
+  ];
+  return (
+    <section className={`glass spotlight rounded-2xl p-5 ring-1 ${buy ? "ring-gain/40" : "ring-loss/40"}`} aria-label="Open signal">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-2xl font-semibold">
+          <span className={buy ? "text-gain" : "text-loss"}>{buy ? "Buy" : "Sell"}</span> gold, {s.setup.toLowerCase()}
+        </h2>
+        <p className="text-sm text-muted">
+          {s.confidence} confidence, candle of {istTime(s.candleAt)} IST
+        </p>
+      </div>
+      <dl className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+        {levels.map((l) => (
+          <div key={l.label} className="rounded-xl bg-panel-2/60 px-3 py-2.5">
+            <dt className="text-xs text-muted">{l.label}</dt>
+            <dd className="num text-lg font-semibold">{p2(l.value)}</dd>
+            <dd className="text-xs text-muted">{l.note}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-4 max-w-[75ch] text-sm">{s.reasoning}</p>
+      <ul className="mt-3 grid gap-1 text-sm sm:grid-cols-2">
+        {s.checklist.map((c) => (
+          <li key={c.check} className="flex gap-2">
+            <span className={c.ok ? "text-gain" : "text-loss"} aria-hidden>{c.ok ? "✓" : "✗"}</span>
+            <span className={c.ok ? "" : "text-loss"}>{c.check}{c.ok ? "" : " (risk)"}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-xs text-muted">
+        Skill rules once in: move the stop to entry at +2.5 to +3 points; stop for the session after two losses in a row.
+      </p>
+    </section>
+  );
+}
+
+function Gates({ state }: { state: GoldState }) {
+  return (
+    <Panel title="No-trade gates">
+      <ul className="grid gap-2 text-sm">
+        {state.gates.map((g) => (
+          <li key={g.name} className="flex items-start gap-2">
+            <span className={`mt-1.5 size-2 shrink-0 rounded-full ${g.ok ? "bg-gain" : g.hard ? "bg-loss" : "bg-warn"}`} aria-hidden />
+            <span>
+              {g.name}
+              {!g.hard && <span className="text-muted"> (warning only)</span>}
+              <span className="block text-xs text-muted">{g.ok ? "Passes" : "Fails"}: {g.detail}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+function Credits({ state, now }: { state: GoldState | null; now: Date }) {
+  const today = now.toISOString().slice(0, 10);
+  const used = state && state.creditsDay === today ? state.creditsUsed : 0;
+  const cap = state?.creditsCap ?? 500;
+  const reset = new Date(`${today}T00:00:00Z`);
+  reset.setUTCDate(reset.getUTCDate() + 1);
+  const pace =
+    state?.exhaustedUntil || state?.pace === 0
+      ? "Paused until the reset."
+      : state?.pace === 2
+        ? "Half pace: the rest of the day would not fit in the cap, so 5-minute candles are read every 10 minutes."
+        : "Full pace: 5-minute candles after each close, 15-minute after each quarter hour (16 credits an hour at most).";
+  return (
+    <Panel title="Twelve Data credits">
+      <div className="grid gap-4 text-sm">
+        <Meter used={used} limit={cap} label="Used by the worker today" format={(n) => n.toFixed(0)} />
+        <p className="text-muted">
+          {pace} The count resets at {istTime(reset.toISOString())} IST (00:00 UTC). The free plan gives {GOLD_FREE_DAILY} a day and 8 a minute; the worker
+          uses at most 2 a minute and about 250 on a full weekday, so {Math.max(GOLD_FREE_DAILY - cap, 0)} stay free for using the skill by hand.
+        </p>
+        <GoldCapForm cap={cap} />
+        <p className="text-xs text-muted">The worker keeps its own count; your Twelve Data dashboard is the final word. Set the cap to 0 to stop gold reads.</p>
+      </div>
+    </Panel>
+  );
+}
+
+function History({ signals }: { signals: GoldSignal[] }) {
+  const settled = signals.filter((s) => s.outcome !== "open" && s.outcome !== "expired");
+  const wins = settled.filter((s) => s.outcome === "tp1" || s.outcome === "tp2").length;
+  const net = settled.reduce((a, s) => a + (s.outcome === "tp2" ? 2 * s.risk : s.outcome === "tp1" ? s.risk : -s.risk) - COST, 0);
+  return (
+    <Panel
+      title="Signal history"
+      aside={settled.length ? <span className="text-xs text-muted">{wins} of {settled.length} reached a target; about <span className={`num ${net >= 0 ? "text-gain" : "text-loss"}`}>{net >= 0 ? "+" : ""}{net.toFixed(1)}</span> points after costs</span> : null}
+    >
+      {signals.length === 0 ? (
+        <Empty>No signals yet. Most 5-minute closes end in no trade; when one matches, it appears here and on your phone if push is on in Alerts.</Empty>
+      ) : (
+        <div className="-mx-2 overflow-x-auto">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead className="text-left text-xs text-muted">
+              <tr>
+                <th className="px-2 py-2 font-normal">When (IST)</th>
+                <th className="px-2 py-2 font-normal">Signal</th>
+                <th className="px-2 py-2 text-right font-normal">Entry</th>
+                <th className="px-2 py-2 text-right font-normal">Stop</th>
+                <th className="px-2 py-2 text-right font-normal">Targets</th>
+                <th className="px-2 py-2 font-normal">Confidence</th>
+                <th className="px-2 py-2 font-normal">Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              {signals.map((s) => (
+                <tr key={s.id} className="border-t border-line">
+                  <td className="num px-2 py-2 text-muted">{istDay(s.candleAt)} {istTime(s.candleAt)}</td>
+                  <td className="px-2 py-2">
+                    <span className={s.side === "buy" ? "text-gain" : "text-loss"}>{s.side === "buy" ? "Buy" : "Sell"}</span> {s.setup}
+                  </td>
+                  <td className="num px-2 py-2 text-right">{p2(s.entry)}</td>
+                  <td className="num px-2 py-2 text-right">{p2(s.stop)}</td>
+                  <td className="num px-2 py-2 text-right">{p2(s.tp1)} / {p2(s.tp2)}</td>
+                  <td className="px-2 py-2">{s.confidence}</td>
+                  <td className={`px-2 py-2 ${OUTCOME[s.outcome].tone}`}>{OUTCOME[s.outcome].label}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Panel>
+  );
+}

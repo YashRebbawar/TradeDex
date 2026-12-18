@@ -4,7 +4,7 @@ It runs in place of the web app until ~/desk-config/secrets.env exists, on the S
 the Sprite's owner can open. Nothing is logged or echoed back. After saving, it exits and the service
 restarts into the app. To change a secret later, delete secrets.env and restart the http service.
 
-With --add it shows only the optional keys (email, SEC) and merges them into the existing secrets.env:
+With --add it shows only the optional keys (email, SEC, Twelve Data) and merges them into the existing secrets.env:
 create ~/desk-config/add-keys and restart the http service. A blank field keeps what is there.
 The worker notices the file changed and restarts itself to use them.
 """
@@ -35,6 +35,8 @@ FIELDS = [
     ("RESEND_API_KEY", "Resend API key (optional)", False, r"^re_\S+$", "For alert emails and the Saturday report.", True),
     ("ALERT_EMAIL_FROM", "Email sender (optional)", False, r"^.+@.+$", "An address on a domain verified in Resend.", False),
     ("SEC_USER_AGENT", "SEC user agent (optional)", False, r"^.+@.+$", "Your name and email, for 8-K filings.", False),
+    ("TWELVE_DATA_API_KEY", "Twelve Data API key (optional)", False, r"^[A-Za-z0-9]{16,64}$",
+     "twelvedata.com, API Keys. For gold (XAU/USD) signals; the worker keeps to the daily cap on the Gold page.", True),
 ]
 
 

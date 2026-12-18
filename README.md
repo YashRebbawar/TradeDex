@@ -129,6 +129,14 @@ npm test                                         # R math, market clock, review 
 cd worker && pip install -r requirements-dev.txt && python -m pytest   # trade builder, Alpaca mapping, alert rules, scans, news, weekly report and its Saturday timing
 ```
 
+## Gold signals (XAU/USD)
+
+The Gold signals page shows spot gold scalping signals, made by the worker from Twelve Data candles with the rules of the `xauusd-trading` skill (in `.agents/skills/`): structure first (5-minute swing highs and lows), a confirming candle (support bounce, resistance rejection or stop-hunt reversal), the 15-minute trend as a filter, and the skill's hard no-trade gates (5-minute ATR above 8, 15-minute ATR above 20, the 21:00-22:00 UTC rollover, 08:25-08:45 New York for US data, stale candles). A signal has an entry at the close, a stop of 5 to 8 points behind the wick, and targets at 1R and 2R; the worker pushes it to your phone once and later marks whether the stop or a target was reached first. Signals only: nothing goes to a broker, and the desk's orders stay US stocks and ETFs.
+
+**The key.** Put `TWELVE_DATA_API_KEY` in the Sprite's secrets file through the setup form: create `~/desk-config/add-keys`, restart `http`, open the Sprite's address and paste the key. It is never in the browser, the repository or `public.env`; the web app unsets it at start.
+
+**Credits.** The free plan gives 800 credits a day (reset 00:00 UTC) and 8 a minute; one candle request is one credit. The worker asks for 5-minute candles after each 5-minute close and 15-minute candles after each quarter hour, at most 16 an hour, only while gold is open and the worker is awake (04:00-20:30 New York on weekdays): about 250 on a full day. It keeps its own count against the cap set on the page (default 500, leaving 300 for using the skill by hand), halves its pace when the rest of the day would not fit, and stops until 00:00 UTC at the cap or when Twelve Data says the credits are gone.
+
 ## Not done yet, and known limits
 
 - **Passkeys.** The plan asks for passkey or TOTP; this build has TOTP (set it up in Settings). Add passkeys when Supabase Auth supports them for your project.

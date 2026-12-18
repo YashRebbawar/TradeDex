@@ -16,6 +16,7 @@ Weekly report: the Settings notify email, RESEND_API_KEY and ALERT_EMAIL_FROM; o
 Alerts: VAPID_PRIVATE_KEY and VAPID_SUBJECT for web push; RESEND_API_KEY and ALERT_EMAIL_FROM for email.
 Scanner: optional SCAN_UNIVERSE (a CSV of symbol,name,sector; default data/universe.csv).
 News: SEC_USER_AGENT (or Settings) with a contact email, for SEC filings.
+Gold signals: optional TWELVE_DATA_API_KEY; without it the gold job is off.
 
 The worker never places, changes or cancels an order.
 """
@@ -32,6 +33,7 @@ import time as clock
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from . import gold as goldmod
 from . import news as newsmod
 from . import report
 from . import scanner
@@ -188,6 +190,81 @@ def check_news(db: DeskDB, broker: Alpaca, sec: dict, now: datetime) -> int:
 
 
 IST = ZoneInfo("Asia/Kolkata")
+
+
+class GoldJob:
+    """Keeps the latest candles between requests, so a 15-minute request is needed only every 15 minutes."""
+
+    def __init__(self, key: str):
+        self.api = goldmod.TwelveData(key)
+        self.c5: list[goldmod.Candle] = []
+        self.c15: list[goldmod.Candle] = []
+        self.last5: datetime | None = None
+        self.last15: datetime | None = None
+
+
+def gold_hours_left(now: datetime) -> float:
+    """Hours until the credit reset in which the gold job will run (worker active and gold open)."""
+    end, t, steps = goldmod.next_reset(now), now, 0
+    while t < end:
+        steps += active(t) and goldmod.gold_open(t)
+        t += timedelta(minutes=5)
+    return steps / 12
+
+
+def run_gold(db: DeskDB, job: GoldJob, notifier: Notifier, now: datetime) -> str | None:
+    """Fetches the candles that are due within the credit budget, reads them, saves the state and any new
+    signal (pushed to the phone once), and settles open signals. Returns the state, or None when nothing was due."""
+    c = db.gold_credits(now.astimezone(timezone.utc).date(), goldmod.DEFAULT_CAP)
+    credits = goldmod.Credits(c["day"], c["used"], c["cap"], c["exhausted_until"])
+    credits.roll(now)
+    step = goldmod.pace(credits, now, gold_hours_left(now))
+    want5 = goldmod.due(now, job.last5, 5) and step > 0
+    want15 = goldmod.due(now, job.last15, 15) and step > 0
+    if step == 2:  # half pace: 5-minute candles every 10 minutes, 15-minute every 30
+        want5 = want5 and goldmod.floor_to(now, 5).minute % 10 == 0
+        want15 = want15 and goldmod.floor_to(now, 15).minute % 30 == 0
+    need = int(want5) + int(want15 or not job.c15)
+    if step > 0 and not want5:
+        return None  # between candle closes: nothing to do, nothing to write
+    if step == 0 or credits.left() < need:
+        why = "Twelve Data says the day's credits are used up" if credits.exhausted_until else "The daily credit cap on the Gold page is reached"
+        db.save_gold_state(now, credits, None, f"{why}: paused until 00:00 UTC", 0)
+        db.commit()
+        return None
+    error = None
+    try:
+        if want15 or not job.c15:
+            credits.used += 1
+            job.c15, job.last15 = job.api.candles("15min", 40, now), now
+        credits.used += 1
+        job.c5, job.last5 = job.api.candles("5min", 60, now), now
+    except goldmod.GoldApiError as e:
+        error = str(e)
+        if e.out_of_credits:
+            credits.exhausted_until = goldmod.next_reset(now)
+    except Exception as e:  # network trouble: try again at the next close
+        error = f"{type(e).__name__}: {e}"[:300]
+    if error:
+        db.save_gold_state(now, credits, None, error, step)
+        db.commit()
+        return None
+    reading = goldmod.read(now, job.c5, job.c15)
+    db.save_gold_state(now, credits, reading, None, step)
+    for s in db.open_gold_signals():
+        res = goldmod.outcome(s, job.c5, now)
+        if res:
+            db.set_gold_outcome(s["id"], *res)
+    new_id = db.save_gold_signal(reading.signal) if reading.signal else None
+    db.commit()
+    if new_id:
+        sig = reading.signal
+        text = (f"{sig['side'].upper()} gold {sig['entry']:.2f}, stop {sig['stop']:.2f}, targets {sig['tp1']:.2f} / {sig['tp2']:.2f} "
+                f"({sig['setup']}, {sig['confidence']} confidence). Not advice: check the calendar.")
+        _, gone = notifier.push(db.push_subscriptions(), "Gold signal", text, tag=f"gold-{new_id}", url="/gold")
+        db.drop_push(gone)
+        db.commit()
+    return reading.state
 
 
 def send_weekly_report(db: DeskDB, notifier: Notifier, now: datetime, monday: str, app_url: str = "") -> bool:
@@ -361,6 +438,7 @@ def main() -> int:
     notifier = Notifier(env.get("VAPID_PRIVATE_KEY"), env.get("VAPID_SUBJECT"), env.get("RESEND_API_KEY"), env.get("ALERT_EMAIL_FROM"))
 
     sec: dict = {}
+    gold = GoldJob(env["TWELVE_DATA_API_KEY"]) if env.get("TWELVE_DATA_API_KEY") else None
     calendar_at: datetime | None = None
     tracker = watchdog.MismatchTracker()
     backup_dir = env.get("BACKUP_DIR") or os.path.expanduser("~/desk-config/backups")
@@ -433,7 +511,8 @@ def main() -> int:
                 calendar_at = now
             if not args.once and active(now):
                 for job, fn in (("scan", lambda: run_scans(db, broker, now)),
-                                ("news", lambda: news_due(now, db.last_news_check()) and check_news(db, broker, sec, now))):
+                                ("news", lambda: news_due(now, db.last_news_check()) and check_news(db, broker, sec, now)),
+                                ("gold", lambda: gold and goldmod.gold_open(now) and run_gold(db, gold, notifier, now))):
                     try:
                         fn()
                     except Exception:  # one failing job never stops the fill sync

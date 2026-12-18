@@ -405,3 +405,60 @@ class DeskDB:
 
     def rollback(self) -> None:
         self.conn.rollback()
+
+    # Gold signals ------------------------------------------------------------------------------
+
+    def gold_credits(self, today: date, default_cap: int) -> dict:
+        row = self.conn.execute(
+            "select credits_day, credits_used, credits_cap, exhausted_until from gold_state where user_id = %s", (self.user_id,)
+        ).fetchone()
+        if row is None:
+            return {"day": today, "used": 0, "cap": default_cap, "exhausted_until": None}
+        return {"day": row["credits_day"] or today, "used": row["credits_used"], "cap": row["credits_cap"],
+                "exhausted_until": row["exhausted_until"]}
+
+    def save_gold_state(self, at: datetime, credits, reading=None, error: str | None = None, pace: int | None = None) -> None:
+        """One row per user: the latest reading, the credit count and the last error. A reading of None keeps the last one."""
+        r = reading
+        snapshot = None if r is None else Jsonb({
+            "session": r.session, "trend15": r.trend15, "support": r.support, "resistance": r.resistance,
+            "indicators": r.indicators, "gates": r.gates})
+        self.conn.execute(
+            """insert into gold_state (user_id, updated_at, read_at, price, state, reason, snapshot, credits_day, credits_used,
+                                      exhausted_until, pace, last_error)
+               values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+               on conflict (user_id) do update set
+                 updated_at = excluded.updated_at,
+                 read_at = coalesce(excluded.read_at, gold_state.read_at),
+                 price = coalesce(excluded.price, gold_state.price),
+                 state = coalesce(excluded.state, gold_state.state),
+                 reason = coalesce(excluded.reason, gold_state.reason),
+                 snapshot = coalesce(excluded.snapshot, gold_state.snapshot),
+                 credits_day = excluded.credits_day, credits_used = excluded.credits_used,
+                 exhausted_until = excluded.exhausted_until, pace = coalesce(excluded.pace, gold_state.pace),
+                 last_error = excluded.last_error""",
+            (self.user_id, at, r.at if r else None, r.price if r else None, r.state if r else None, r.reason if r else None,
+             snapshot, credits.day, credits.used, credits.exhausted_until, pace, error),
+        )
+
+    def save_gold_signal(self, s: dict) -> str | None:
+        """Each setup once per candle. Returns the new id, or None when it was already saved."""
+        row = self.conn.execute(
+            """insert into gold_signals (user_id, candle_at, side, setup, entry, stop, tp1, tp2, risk, confidence, checklist, reasoning)
+               values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+               on conflict (user_id, candle_at, setup, side) do nothing returning id""",
+            (self.user_id, s["candle_at"], s["side"], s["setup"], s["entry"], s["stop"], s["tp1"], s["tp2"], s["risk"],
+             s["confidence"], Jsonb(s["checklist"]), s["reasoning"]),
+        ).fetchone()
+        return str(row["id"]) if row else None
+
+    def open_gold_signals(self) -> list[dict]:
+        rows = self.conn.execute(
+            "select id, candle_at, side, entry, stop, tp1, tp2 from gold_signals where user_id = %s and outcome = 'open'",
+            (self.user_id,),
+        ).fetchall()
+        return [{**r, **{k: float(r[k]) for k in ("entry", "stop", "tp1", "tp2")}} for r in rows]
+
+    def set_gold_outcome(self, sid, result: str, at: datetime) -> None:
+        self.conn.execute("update gold_signals set outcome = %s, outcome_at = %s where id = %s and user_id = %s",
+                          (result, at, sid, self.user_id))
