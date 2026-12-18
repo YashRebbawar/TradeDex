@@ -35,6 +35,8 @@ from zoneinfo import ZoneInfo
 from . import news as newsmod
 from . import report
 from . import scanner
+from . import watchdog
+from .backup import write_backup
 from .alerts import Alert, Quote, due
 from .alpaca import Alpaca
 from .db import DeskDB
@@ -228,16 +230,97 @@ def keep_awake(minutes: int = 3) -> None:
 CALENDAR_EVERY = timedelta(hours=12)
 
 
-def refresh_calendar(broker: Alpaca, now: datetime) -> None:
-    """Holidays and early closes from Alpaca, so scans follow the real exchange calendar.
-    If Alpaca cannot be read, the scanner keeps its fixed lists."""
+def sessions_from_calendar(rows: list[dict]) -> list[tuple[date, datetime, datetime]]:
+    """Alpaca calendar rows as (date, open, close) instants, oldest first."""
+    out = []
+    for r in rows:
+        d = date.fromisoformat(r["date"])
+        out.append((d, datetime.combine(d, time.fromisoformat(r["open"]), NY), datetime.combine(d, time.fromisoformat(r["close"]), NY)))
+    return sorted(out)
+
+
+def refresh_calendar(broker: Alpaca, now: datetime, db: DeskDB | None = None) -> None:
+    """Holidays and early closes from Alpaca, so scans follow the real exchange calendar, and the sessions
+    for the database's watchdog. If Alpaca cannot be read, the scanner keeps its fixed lists."""
     today = now.astimezone(NY).date()
     start, end = today - timedelta(days=10), today + timedelta(days=400)
     try:
-        cal = scanner.use_calendar(broker.calendar(start, end), start, end)
+        rows = broker.calendar(start, end)
+        cal = scanner.use_calendar(rows, start, end)
         log.info("market calendar to %s", cal.end if cal else "none (fixed lists)")
+        if db is not None:
+            db.save_sessions(sessions_from_calendar(rows))
+            db.commit()
     except Exception as e:
+        if db is not None:
+            db.rollback()
         log.warning("market calendar not read, using the fixed lists: %s", e)
+
+
+WATCHED = {"sync_failing", "position_mismatch", "open_after_flat_by"}
+BACKUP_FROM = time(17, 0)  # New York, after the close
+
+
+def notify_incident(db: DeskDB, notifier: Notifier, inc: watchdog.Incident) -> tuple[bool, str | None]:
+    """Push first; email too when the incident is critical or no push got through."""
+    subs = db.push_subscriptions()
+    sent, gone = notifier.push(subs, "Desk watchdog", inc.message, tag=f"watchdog-{inc.kind}", url="/settings#health")
+    db.drop_push(gone)
+    emailed = False
+    if sent == 0 or inc.severity == "critical":
+        emailed = notifier.email(db.notify_email(), f"Desk watchdog: {inc.message[:80]}", inc.message)
+    if sent or emailed:
+        return True, None
+    return False, "Not delivered: turn on push in Alerts, or set a notify email and RESEND_API_KEY"
+
+
+def run_watchdog(db: DeskDB, brokers: list[Alpaca], notifier: Notifier, now: datetime, tracker: watchdog.MismatchTracker) -> list[str]:
+    """Checks what the worker can see, opens new incidents (one message each) and closes the ones that cleared."""
+    ny = now.astimezone(NY)
+    last_sync, last_error = db.sync_status()
+    found = [i for i in [watchdog.sync_failing(now, last_sync, last_error)] if i]
+    watched = {"sync_failing"}
+    try:
+        held: dict = {}
+        for b in brokers:
+            held.update(b.positions())
+    except Exception as e:  # the broker is down: say nothing about positions this minute
+        log.warning("watchdog: positions not read: %s", e)
+    else:
+        watched.add("open_after_flat_by")
+        if scanner.trading_day(ny.date()):
+            late = watchdog.open_after_flat_by(ny, db.limits().flat_by, scanner.session_close(ny.date()), held)
+            found += [late] if late else []
+        if not last_error:  # a stale desk would only show a false gap
+            watched.add("position_mismatch")
+            gap = tracker.check(now, watchdog.position_gaps(db.desk_positions(), held))
+            found += [gap] if gap else []
+    new, cleared = watchdog.plan(found, db.open_incident_kinds(), watched)
+    db.resolve_incidents(cleared)
+    db.commit()
+    for inc in new:
+        iid = db.open_incident(inc.kind, inc.severity, inc.message, inc.detail)
+        db.commit()  # recorded before sending: a crash after this never sends twice
+        if iid:
+            ok, err = notify_incident(db, notifier, inc)
+            db.incident_notified(iid, ok, err)
+            db.commit()
+            log.warning("watchdog: %s", inc.message)
+    return [i.kind for i in new]
+
+
+def backup_due(now: datetime, last: date | None) -> bool:
+    ny = now.astimezone(NY)
+    return ny.weekday() < 5 and ny.time() >= BACKUP_FROM and last != ny.date()
+
+
+def run_backup(db: DeskDB, now: datetime, folder: str) -> int:
+    day = now.astimezone(NY).date()
+    path, size = write_backup(db.backup_rows(), folder, day)
+    db.record_backup(day, size)
+    db.commit()
+    log.info("backup %s (%d bytes)", path.name, size)
+    return size
 
 
 def active(now: datetime) -> bool:
@@ -270,8 +353,17 @@ def main() -> int:
 
     sec: dict = {}
     calendar_at: datetime | None = None
+    tracker = watchdog.MismatchTracker()
+    backup_dir = env.get("BACKUP_DIR") or os.path.expanduser("~/desk-config/backups")
     if args.scan:
         refresh_calendar(broker, datetime.now(timezone.utc))
+    if not (args.scan or args.report or args.once):
+        try:
+            ready = db.sync_email_secret(env.get("RESEND_API_KEY"), env.get("ALERT_EMAIL_FROM"))
+            log.info("watchdog email from the database: %s", "ready" if ready else "off (no RESEND_API_KEY / ALERT_EMAIL_FROM)")
+        except Exception:
+            db.rollback()
+            log.exception("could not copy the email key to Vault; the database's watchdog cannot email")
     if args.report:
         now = datetime.now(timezone.utc)
         if args.report == "last":
@@ -304,13 +396,23 @@ def main() -> int:
         db.close()
         return 0
 
+    secrets_file = env.get("DESK_SECRETS_FILE")
+    secrets_mtime = os.path.getmtime(secrets_file) if secrets_file and os.path.exists(secrets_file) else None
     try:
         while True:
-            now = datetime.now(timezone.utc)
+            if secrets_mtime is not None and os.path.exists(secrets_file) and os.path.getmtime(secrets_file) != secrets_mtime:
+                log.info("secrets changed: restarting to use them")
+                return 0  # the service restarts the worker, which reads the new file
+            if not args.once:
+                try:
+                    db.heartbeat(now)
+                except Exception:
+                    db.rollback()
+                    log.exception("heartbeat failed")
             if not args.once and (active(now) or report.report_due(now, db.last_weekly_report(), IST)):
                 keep_awake()
             if not args.once and active(now) and (calendar_at is None or now - calendar_at >= CALENDAR_EVERY):
-                refresh_calendar(broker, now)
+                refresh_calendar(broker, now, db)
                 calendar_at = now
             if not args.once and active(now):
                 for job, fn in (("scan", lambda: run_scans(db, broker, now)),
@@ -339,8 +441,18 @@ def main() -> int:
                     db.commit()
                     if args.once:
                         return 1
+            if not args.once and active(now):
+                for job, fn in (("watchdog", lambda: run_watchdog(db, brokers, notifier, now, tracker)),
+                                ("backup", lambda: backup_due(now, db.last_backup()) and run_backup(db, now, backup_dir))):
+                    try:
+                        fn()
+                    except Exception:
+                        db.rollback()
+                        log.exception("%s failed", job)
             if args.once:
                 return 0
+            # End the read transaction before sleeping: an open one blocks schema changes in Supabase.
+            db.commit()
             clock.sleep(60 - datetime.now().second)
     finally:
         db.close()

@@ -6,6 +6,10 @@ cd "$HOME/desk"
 if [ ! -f "$cfg/secrets.env" ]; then
   exec python3 deploy/sprite/setup_form.py 8080
 fi
+if [ -f "$cfg/add-keys" ]; then   # add optional keys (email, SEC) to the saved ones, then start the app
+  python3 deploy/sprite/setup_form.py 8080 --add
+  rm -f "$cfg/add-keys"
+fi
 set -a; . "$cfg/public.env"; . "$cfg/vapid.env"; . "$cfg/secrets.env"; set +a
 unset DATABASE_URL VAPID_PRIVATE_KEY   # the web app needs neither
 exec npx next start -p 8080 -H 0.0.0.0

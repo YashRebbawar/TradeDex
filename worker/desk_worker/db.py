@@ -280,6 +280,105 @@ class DeskDB:
             (self.user_id, monday),
         )
 
+    # -- watchdog -------------------------------------------------------------------
+
+    def heartbeat(self, at: datetime) -> None:
+        """Tells the database's watchdog the worker is alive. Committed at once."""
+        self.conn.execute(
+            """insert into worker_state (user_id, heartbeat_at, updated_at) values (%s, %s, now())
+               on conflict (user_id) do update set heartbeat_at = excluded.heartbeat_at""",
+            (self.user_id, at),
+        )
+        self.conn.commit()
+
+    def sync_status(self) -> tuple[datetime | None, str | None]:
+        row = self.conn.execute("select last_fill_sync, last_error from worker_state where user_id = %s", (self.user_id,)).fetchone()
+        return (row["last_fill_sync"], row["last_error"]) if row else (None, None)
+
+    def desk_positions(self) -> dict[tuple[bool, str], Decimal]:
+        """Shares still open per (paper, symbol), from the fills of trades with no exit."""
+        rows = self.conn.execute(
+            """select t.paper, t.symbol, sum(case when f.side = 'buy' then f.qty else -f.qty end) as qty
+                 from trades t join fills f on f.trade_id = t.id
+                where t.user_id = %s and t.exit_price is null
+                group by t.paper, t.symbol""",
+            (self.user_id,),
+        ).fetchall()
+        return {(r["paper"], r["symbol"]): Decimal(r["qty"]) for r in rows if Decimal(r["qty"]) != 0}
+
+    def open_incident_kinds(self) -> set[str]:
+        rows = self.conn.execute(
+            "select kind from watchdog_events where user_id = %s and resolved_at is null", (self.user_id,)
+        ).fetchall()
+        return {r["kind"] for r in rows}
+
+    def open_incident(self, kind: str, severity: str, message: str, detail: dict) -> str | None:
+        """Opens an incident unless one of that kind is already open. Returns its id when new."""
+        row = self.conn.execute(
+            """insert into watchdog_events (user_id, kind, severity, message, detail) values (%s, %s, %s, %s, %s)
+               on conflict (user_id, kind) where resolved_at is null do nothing returning id::text""",
+            (self.user_id, kind, severity, message, Jsonb(detail)),
+        ).fetchone()
+        return row["id"] if row else None
+
+    def incident_notified(self, incident_id: str, ok: bool, error: str | None) -> None:
+        self.conn.execute(
+            "update watchdog_events set notified_at = case when %s then now() end, notify_error = %s where id = %s",
+            (ok, error, incident_id),
+        )
+
+    def resolve_incidents(self, kinds: set[str]) -> None:
+        if kinds:
+            self.conn.execute(
+                "update watchdog_events set resolved_at = now() where user_id = %s and kind = any(%s) and resolved_at is null",
+                (self.user_id, list(kinds)),
+            )
+
+    def save_sessions(self, rows: list[tuple[date, datetime, datetime]]) -> None:
+        """Alpaca's trading sessions, so the database's watchdog knows when the market is open."""
+        with self.conn.cursor() as cur:
+            cur.executemany(
+                """insert into market_sessions (date, open_at, close_at) values (%s, %s, %s)
+                   on conflict (date) do update set open_at = excluded.open_at, close_at = excluded.close_at""",
+                rows,
+            )
+            if rows:
+                cur.execute("delete from market_sessions where date between %s and %s and not (date = any(%s))",
+                            (rows[0][0], rows[-1][0], [r[0] for r in rows]))
+
+    def sync_email_secret(self, resend_key: str | None, sender: str | None) -> bool:
+        """Copies the Resend key into Supabase Vault, so the database can email you when the worker is down.
+        The value goes from this machine straight to Vault; it is never logged. Returns whether a key is in place."""
+        for name, value in (("watchdog_resend_key", resend_key), ("watchdog_email_from", sender)):
+            row = self.conn.execute("select id from vault.secrets where name = %s", (name,)).fetchone()
+            if value and row:
+                self.conn.execute("select vault.update_secret(%s, %s)", (row["id"], value))
+            elif value:
+                self.conn.execute("select vault.create_secret(%s, %s)", (value, name))
+            elif row:
+                self.conn.execute("delete from vault.secrets where id = %s", (row["id"],))
+        self.conn.commit()
+        return bool(resend_key and sender)
+
+    # -- backup -----------------------------------------------------------------------
+
+    BACKUP_TABLES = ("settings", "watchlist", "plans", "orders", "fills", "trades", "alerts", "scan_runs", "news_items",
+                     "audit_log", "worker_state", "watchdog_events")
+
+    def backup_rows(self) -> dict[str, list[dict]]:
+        """Every row of yours, table by table (secrets and push keys left out)."""
+        return {t: self.conn.execute(f"select * from {t} where user_id = %s", (self.user_id,)).fetchall()  # noqa: S608
+                for t in self.BACKUP_TABLES}
+
+    def last_backup(self) -> date | None:
+        row = self.conn.execute("select last_backup from worker_state where user_id = %s", (self.user_id,)).fetchone()
+        return (row or {}).get("last_backup")
+
+    def record_backup(self, day: date, size: int) -> None:
+        self.conn.execute(
+            "update worker_state set last_backup = %s, last_backup_bytes = %s where user_id = %s", (day, size, self.user_id)
+        )
+
     def commit(self) -> None:
         self.conn.commit()
 

@@ -3,6 +3,10 @@
 It runs in place of the web app until ~/desk-config/secrets.env exists, on the Sprite's own URL, which only
 the Sprite's owner can open. Nothing is logged or echoed back. After saving, it exits and the service
 restarts into the app. To change a secret later, delete secrets.env and restart the http service.
+
+With --add it shows only the optional keys (email, SEC) and merges them into the existing secrets.env:
+create ~/desk-config/add-keys and restart the http service. A blank field keeps what is there.
+The worker notices the file changed and restarts itself to use them.
 """
 
 from __future__ import annotations
@@ -34,10 +38,17 @@ FIELDS = [
 ]
 
 
+ADD = "--add" in sys.argv
+
+
+def fields() -> list:
+    return [f for f in FIELDS if not f[2]] if ADD else FIELDS
+
+
 def page(error: str = "", values: dict | None = None) -> bytes:
     values = values or {}
     rows = []
-    for name, label, required, _p, hint, secret in FIELDS:
+    for name, label, required, _p, hint, secret in fields():
         value = "" if secret else html.escape(values.get(name, ""))
         rows.append(
             f'<label><b>{html.escape(label)}</b><input name="{name}" type="{"password" if secret else "text"}" '
@@ -50,9 +61,9 @@ def page(error: str = "", values: dict | None = None) -> bytes:
 <style>body{{font:15px system-ui;background:#0b0d10;color:#e6e8eb;max-width:640px;margin:40px auto;padding:0 16px}}
 label{{display:grid;gap:4px;margin:14px 0}}input{{padding:8px;border-radius:6px;border:1px solid #333;background:#15181d;color:inherit;font:14px ui-monospace,monospace}}
 small{{color:#8b929c}}button{{padding:10px 16px;border:0;border-radius:6px;background:#5b9cff;font-weight:600}}.err{{color:#ff6b6b}}</style>
-<h1>Day Trading Desk: one-time setup</h1>
+<h1>Day Trading Desk: {"add optional keys" if ADD else "one-time setup"}</h1>
 <p>These go into a file on this Sprite that only the app and the worker read (mode 600). They are not shown again, not logged,
-and never sent to the browser. Paper keys only: live keys are added after the paper review.</p>
+and never sent to the browser. {"A blank field keeps the value already saved." if ADD else "Paper keys only: live keys are added after the paper review."}</p>
 {err}<form method="post">{"".join(rows)}<button>Save and start the desk</button></form>""".encode()
 
 
@@ -77,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(page("Too much data."), 413)
             return
         form = {k: v[0].strip() for k, v in parse_qs(self.rfile.read(length).decode()).items()}
-        for name, label, required, pattern, _h, _s in FIELDS:
+        for name, label, required, pattern, _h, _s in fields():
             value = form.get(name, "")
             if (required and not value) or (value and not re.match(pattern, value)):
                 self._send(page(f"Check {label}.", form), 400)
@@ -90,12 +101,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(page(f"{label} has a character that is not allowed.", form), 400)
                 return
         CONFIG.mkdir(mode=0o700, exist_ok=True)
+        values = {}
+        if ADD and SECRETS.exists():  # keep every saved line; set only what was typed now
+            for line in SECRETS.read_text().splitlines():
+                key, sep, val = line.partition("=")
+                if sep:
+                    values[key] = val.strip("'")
+        values.update({name: form[name] for name, *_ in fields() if form.get(name)})
         tmp = SECRETS.with_suffix(".tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
-            for name, *_ in FIELDS:
-                if form.get(name):
-                    f.write(f"{name}='{form[name]}'\n")
+            for name, value in values.items():
+                f.write(f"{name}='{value}'\n")
         tmp.replace(SECRETS)
         self._send(b"<!doctype html><meta charset=utf-8><body style='font:15px system-ui;background:#0b0d10;color:#e6e8eb;padding:40px'>"
                    b"<p>Saved. The desk is starting: reload this page in about a minute.</p>")
@@ -103,7 +120,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> int:
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
+    port = int(next((a for a in sys.argv[1:] if a.isdigit()), "8080"))
     server = HTTPServer(("0.0.0.0", port), Handler)
     server.done = False  # type: ignore[attr-defined]
     while not server.done:  # type: ignore[attr-defined]

@@ -48,6 +48,15 @@ Phase 6 (the known gaps):
 - **Plans from your trader skills**: on the Planner, **Import a plan from your trader skills** takes the `trader/plan.json` that trader-exit writes (paste it or pick the file). The desk checks it with its own rules (stop below entry, target above, the earlier flat-by of the two, no older than 30 days) and saves it as a waiting plan. A trade you then place with trader-broker gets that setup, stop and target in the Journal. The Planner opens filled in; if you send the ticket from the desk instead, the imported plan is retired so fills match one plan only. Nothing is sent to the broker by the import
 - **Market calendar from Alpaca**: holidays and early closes come from Alpaca's `/v2/calendar` (read at most twice a day by the web app and the worker), for the clock, risk checks, tickets and scans. The fixed lists are kept only as the fallback when Alpaca cannot be read or for dates its calendar does not cover yet
 
+Phase 7 (the watchdog):
+
+- **Two watchers.** The worker checks what it can see each minute during the trading day: fills not syncing for 10 minutes, the broker holding a different position from the desk's open trades (after 3 minutes, so a fill still on its way is not a false alarm), and a position still open after flat-by (or 10 minutes before an early close). Supabase checks the worker from outside: a `pg_cron` job every 5 minutes opens a "worker stopped" incident when the worker has not reported in for 10 minutes while the market is open, and emails you through Resend with `pg_net`, so that message gets out even with the Sprite down
+- **One message per problem.** Each kind of incident stays open until it clears, then closes by itself. Problems show in a banner on every page and in **Settings, Health**, with what was sent and why not if nothing was
+- **Health panel** in Settings: when the worker last reported in, synced, scanned and checked news, the last backup, how far the Alpaca calendar reaches, open and recently cleared problems, and a **Send a test email** button that goes the database's way
+- **Backups**: **Download a backup now** in Settings gives all your desk data as one JSON file (no keys in it). The worker also writes a copy each trading day after 17:00 New York to `~/desk-config/backups` on the Sprite and keeps 14
+- The worker copies `RESEND_API_KEY` and `ALERT_EMAIL_FROM` into Supabase Vault when it starts, for the database's emails, and ends its read transaction before it sleeps (an open one blocked schema changes)
+- Migration `0007_watchdog.sql`
+
 ## Try it in demo mode
 
 ```bash
@@ -59,7 +68,7 @@ Open http://localhost:3000. With no Supabase settings the app runs on in-memory 
 
 ## Set up for real
 
-1. **Supabase**: create a project, then run `supabase/migrations/0001_schema.sql`, `0002_phase2_orders_alerts.sql`, `0003_phase3_scanner_news.sql`, `0004_phase4_review_live.sql`, `0005_lock_trigger_functions.sql` and `0006_realtime.sql`, in that order (SQL editor or `supabase db push`). In Auth settings turn off sign-ups, create your user, enable TOTP MFA, and set the session time-box to 12 hours.
+1. **Supabase**: create a project, then run `supabase/migrations/0001_schema.sql`, `0002_phase2_orders_alerts.sql`, `0003_phase3_scanner_news.sql`, `0004_phase4_review_live.sql`, `0005_lock_trigger_functions.sql`, `0006_realtime.sql` and `0007_watchdog.sql`, in that order (SQL editor or `supabase db push`). In Auth settings turn off sign-ups, create your user, enable TOTP MFA, and set the session time-box to 12 hours.
 2. **Web app**: copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `ALLOWED_EMAIL`. For Phase 2 add:
    - `SUPABASE_SERVICE_ROLE_KEY`: the server writes orders with it; the browser can only read them
    - `ALPACA_PAPER_KEY_ID` and `ALPACA_PAPER_SECRET_KEY`: your Alpaca **paper** keys. The app's broker client talks only to `paper-api.alpaca.markets`
@@ -87,7 +96,7 @@ Open http://localhost:3000. With no Supabase settings the app runs on in-memory 
 
 ### Or: everything on one Sprite
 
-On a new Sprite, clone this repository to `~/desk`, then run `deploy/sprite/bootstrap.sh <supabase url> <anon key> <sprite url>`. It makes web-push keys on the machine, writes the public settings to `~/desk-config/public.env`, installs the worker's packages and builds the app. Add two services: `http` (port 8080) running `deploy/sprite/run-web.sh`, and `worker` running `deploy/sprite/run-worker.sh`. Until `~/desk-config/secrets.env` exists, the Sprite's URL shows a setup form for your sign-in email, the Supabase service role key, the database connection string (Session pooler) and the Alpaca paper keys; after saving it restarts into the app. To change a secret, delete `secrets.env` and restart `http`. A Sprite sleeps 30 seconds after the last request or keep-awake hold, and running services don't count, so run `deploy/sprite/automations.sh` once: it wakes the Sprite on weekdays before 04:00 New York time and on Saturday morning for the report, and the worker then holds it awake while it has work (04:00 to 20:30 ET). Create your user in Supabase (Authentication, Users, Add user, auto-confirm) and turn off new sign-ups first.
+On a new Sprite, clone this repository to `~/desk`, then run `deploy/sprite/bootstrap.sh <supabase url> <anon key> <sprite url>`. It makes web-push keys on the machine, writes the public settings to `~/desk-config/public.env`, installs the worker's packages and builds the app. Add two services: `http` (port 8080) running `deploy/sprite/run-web.sh`, and `worker` running `deploy/sprite/run-worker.sh`. Until `~/desk-config/secrets.env` exists, the Sprite's URL shows a setup form for your sign-in email, the Supabase service role key, the database connection string (Session pooler) and the Alpaca paper keys; after saving it restarts into the app. To change a secret, delete `secrets.env` and restart `http`. To add the optional email or SEC keys later, create `~/desk-config/add-keys` and restart `http`: the form shows only those fields, keeps everything else, and the worker restarts itself to use them. Email needs a sender on a domain you verified in Resend. A Sprite sleeps 30 seconds after the last request or keep-awake hold, and running services don't count, so run `deploy/sprite/automations.sh` once: it wakes the Sprite on weekdays before 04:00 New York time and on Saturday morning for the report, and the worker then holds it awake while it has work (04:00 to 20:30 ET). Create your user in Supabase (Authentication, Users, Add user, auto-confirm) and turn off new sign-ups first.
 
 ## How trades are built
 

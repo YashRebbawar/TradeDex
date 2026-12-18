@@ -6,7 +6,7 @@ cd "$HOME/desk/worker"
 until [ -f "$cfg/secrets.env" ]; do echo "waiting for the setup form"; sleep 30; done
 set -a; . "$cfg/public.env"; . "$cfg/vapid.env"; . "$cfg/secrets.env"; set +a
 export ALPACA_KEY_ID=$ALPACA_PAPER_KEY_ID ALPACA_SECRET_KEY=$ALPACA_PAPER_SECRET_KEY
-export VAPID_SUBJECT="mailto:$ALLOWED_EMAIL" DESK_KEEP_AWAKE=1
+export VAPID_SUBJECT="mailto:$ALLOWED_EMAIL" DESK_KEEP_AWAKE=1 DESK_SECRETS_FILE="$cfg/secrets.env"
 unset SUPABASE_SERVICE_ROLE_KEY NEXT_PUBLIC_SUPABASE_ANON_KEY
 while :; do
   DESK_USER_ID=$("$HOME/venv/bin/python" - <<'PY'

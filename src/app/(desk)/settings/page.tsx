@@ -9,6 +9,9 @@ import { SettingsForm } from "@/components/settings-form";
 import { ConnectionTest, LiveSwitch } from "@/components/live-switch";
 import { TwoStepSignIn } from "@/components/two-step";
 import { twoStepStatus } from "@/lib/data/desk";
+import { deskHealth } from "@/lib/data/health";
+import { HealthPanel } from "@/components/health-panel";
+import { LiveRefresh } from "@/components/live-refresh";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -30,7 +33,7 @@ async function SettingsContent() {
   const gate = liveGate(desk.trades, now);
   const demo = isDemo();
   const keys = { paper: broker("paper") !== null, live: liveKeysSet() };
-  const twoStep = await twoStepStatus();
+  const [twoStep, health] = await Promise.all([twoStepStatus(), deskHealth()]);
 
   return (
     <div className="grid gap-4">
@@ -59,6 +62,15 @@ async function SettingsContent() {
           live keys are separate variables. Add live keys only after the paper review.
         </p>
       </Panel>
+
+      <div id="health" className="scroll-mt-4">
+        <Panel title="Health">
+          <div className="-mt-1 mb-2 flex justify-end">
+            <LiveRefresh />
+          </div>
+          <HealthPanel health={health} now={now} />
+        </Panel>
+      </div>
 
       <Panel title="Two-step sign-in">
         <TwoStepSignIn status={twoStep} />

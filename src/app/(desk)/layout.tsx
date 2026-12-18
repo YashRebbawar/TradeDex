@@ -4,6 +4,7 @@ import { BottomNav, BottomNavFor, SideNav, SideNavFor } from "@/components/nav";
 import { isDemo } from "@/lib/data";
 import { LiveBanner } from "@/components/live-banner";
 import { CalendarSync } from "@/components/calendar-sync";
+import { WatchdogBanner } from "@/components/watchdog-banner";
 
 export default function DeskLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -14,6 +15,9 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
       <div className="flex min-w-0 flex-1 flex-col">
         <Suspense fallback={null}>
           <LiveBanner />
+        </Suspense>
+        <Suspense fallback={null}>
+          <WatchdogBanner />
         </Suspense>
         <Suspense fallback={null}>
           <CalendarSync />

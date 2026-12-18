@@ -39,6 +39,12 @@ class Alpaca:
         r.raise_for_status()
         return None
 
+    def positions(self) -> dict[tuple[bool, str], Decimal]:
+        """Open positions as (paper, symbol) -> signed shares. Read only."""
+        rows = self._get(f"{self.base}/v2/positions") or []
+        assert isinstance(rows, list)
+        return {(self.paper, r["symbol"]): Decimal(str(r["qty"])) for r in rows if Decimal(str(r["qty"])) != 0}
+
     def calendar(self, start: date, end: date) -> list[dict]:
         """Trading days from `start` to `end`: date, open and close (New York time)."""
         rows = self._get(f"{self.base}/v2/calendar", {"start": start.isoformat(), "end": end.isoformat()}) or []

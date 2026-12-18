@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser, supabaseBrowserConfigured } from "@/lib/supabase/browser";
 
-const TABLES = ["trades", "orders", "alerts", "worker_state"] as const;
+const TABLES = ["trades", "orders", "alerts", "worker_state", "watchdog_events"] as const;
 const MIN_GAP_MS = 3_000;
 
 /**
