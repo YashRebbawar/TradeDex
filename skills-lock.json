@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "xauusd-trading": {
+      "commit": "2001dbc9f989b9dbcf688df55bbda654d56c2666",
+      "computedHash": "4efbd0909efce316c8925be04cf73046324ebd6c99fcadfe4430f800dd02bf54",
+      "skillPath": "SKILL.md",
+      "source": "huynguyen03dev/xauusd-trading",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
