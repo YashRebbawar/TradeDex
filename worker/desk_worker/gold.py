@@ -453,10 +453,14 @@ def outcome(sig: dict, after: list[Candle], now: datetime) -> tuple[str, datetim
     targets = [sig["tp1"], sig["tp2"], sig["tp3"]]
     stops = [sig["stop"], entry, sig["tp1"]]
     names = ["stop", "tp1", "tp2"]
+    deadline = sig["candle_at"] + timedelta(minutes=5) + SIGNAL_LIFE  # four hours after the signal candle closes
     reached, last = 0, None
     for c in after:
         if c.at <= sig["candle_at"]:
             continue
+        if c.at + timedelta(minutes=5) > deadline:
+            now = max(now, deadline)
+            break
         last = c
         if _hit(side, c, stops[reached], favour=False):
             rest = (stops[reached] - entry) * side / risk
@@ -465,9 +469,9 @@ def outcome(sig: dict, after: list[Candle], now: datetime) -> tuple[str, datetim
             reached += 1
         if reached == 3:
             return "tp3", c.at, ladder_r(3, 0)
-    if now - sig["candle_at"] >= SIGNAL_LIFE:
+    if now >= deadline:
         rest = ((last.c - entry) * side / risk) if last else 0.0
-        return "expired", now, ladder_r(reached, rest)
+        return "expired", deadline, ladder_r(reached, rest)
     return None
 
 

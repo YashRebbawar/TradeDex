@@ -184,3 +184,13 @@ def test_backtest_replays_a_signal():
     assert trades and trades[0].signal["side"] == "buy" and trades[0].result == "tp3"
     assert trades[0].net(0) == pytest.approx(2.55)
     assert "signals" in backtest.summary(trades)[0]
+
+
+def test_outcome_ignores_candles_after_four_hours():
+    t0 = at("2026-12-16 15:00")
+    sig = {"candle_at": t0, "side": "buy", "entry": 100.0, "stop": 95.0, "tp1": 107.5, "tp2": 112.5, "tp3": 120.0}
+    drift = [Candle(t0 + timedelta(minutes=5 * k), 100, 101, 99.5, 101) for k in range(1, 48)]  # 4 hours of nothing
+    late_stop = Candle(t0 + timedelta(minutes=5 * 49), 100, 100, 90, 91)
+    res = gold.outcome(sig, drift + [late_stop], t0 + timedelta(days=2))
+    assert res[0] == "expired" and res[1] == t0 + timedelta(minutes=5, hours=4) and res[2] == pytest.approx(0.2)
+    assert gold.outcome(sig, drift[:10], t0 + timedelta(hours=1)) is None  # still open
