@@ -12,10 +12,31 @@ from psycopg.types.json import Jsonb
 from .trade_builder import NY, Fill, Limits, Plan, Trade
 
 
+# A connection left open while the Sprite sleeps can be dropped by the pooler without the socket noticing.
+# Keepalives and a TCP user timeout make such a connection fail within about a minute instead of hanging forever.
+CONNECT_OPTIONS = {"keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 3,
+                   "tcp_user_timeout": 60_000, "connect_timeout": 15}
+
+
 class DeskDB:
     def __init__(self, dsn: str, user_id: str):
-        self.conn = psycopg.connect(dsn, row_factory=dict_row, autocommit=False)
+        self.dsn = dsn
         self.user_id = user_id
+        self.conn = self._connect()
+
+    def _connect(self) -> psycopg.Connection:
+        return psycopg.connect(self.dsn, row_factory=dict_row, autocommit=False, **CONNECT_OPTIONS)
+
+    def ensure(self) -> bool:
+        """Reconnects when the connection is closed or broken. Returns True when it had to."""
+        if not (self.conn.closed or self.conn.broken):
+            return False
+        try:
+            self.conn.close()
+        except Exception:  # noqa: BLE001 - it is already dead
+            pass
+        self.conn = self._connect()
+        return True
 
     def close(self) -> None:
         self.conn.close()

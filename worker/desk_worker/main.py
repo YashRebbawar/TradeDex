@@ -328,6 +328,15 @@ def active(now: datetime) -> bool:
     return ny.weekday() < 5 and ACTIVE_FROM <= ny.time() <= ACTIVE_TO
 
 
+AWAKE_BEFORE = timedelta(minutes=90)
+
+
+def stay_awake(now: datetime) -> bool:
+    """Active, or about to be: the wake-up automation runs at 07:55 UTC, which is 02:55 New York in winter
+    and 03:55 in summer, so the worker holds the Sprite from then until the active window opens."""
+    return active(now) or active(now + AWAKE_BEFORE)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--once", action="store_true", help="sync once and exit")
@@ -403,13 +412,21 @@ def main() -> int:
             if secrets_mtime is not None and os.path.exists(secrets_file) and os.path.getmtime(secrets_file) != secrets_mtime:
                 log.info("secrets changed: restarting to use them")
                 return 0  # the service restarts the worker, which reads the new file
+            now = datetime.now(timezone.utc)
             if not args.once:
+                try:
+                    if db.ensure():
+                        log.warning("database connection was lost; reconnected")
+                except Exception:
+                    log.exception("database unreachable; trying again in a minute")
+                    clock.sleep(60)
+                    continue
                 try:
                     db.heartbeat(now)
                 except Exception:
                     db.rollback()
                     log.exception("heartbeat failed")
-            if not args.once and (active(now) or report.report_due(now, db.last_weekly_report(), IST)):
+            if not args.once and (stay_awake(now) or report.report_due(now, db.last_weekly_report(), IST)):
                 keep_awake()
             if not args.once and active(now) and (calendar_at is None or now - calendar_at >= CALENDAR_EVERY):
                 refresh_calendar(broker, now, db)

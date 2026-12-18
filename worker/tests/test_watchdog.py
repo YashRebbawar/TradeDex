@@ -87,3 +87,12 @@ def test_sessions_from_alpaca_calendar():
     s = sessions_from_calendar(rows)
     assert s[0][0] == date(2026, 12, 23)
     assert s[1][2].astimezone(UTC) == datetime(2026, 12, 24, 18, 0, tzinfo=UTC)
+
+
+def test_stays_awake_from_the_winter_wake_up_until_the_window():
+    from desk_worker.main import active, stay_awake
+
+    winter_wake = datetime(2026, 12, 18, 7, 55, tzinfo=UTC)  # 02:55 New York
+    assert not active(winter_wake) and stay_awake(winter_wake)
+    assert not stay_awake(datetime(2026, 12, 18, 7, 25, tzinfo=UTC))  # 02:25: too early, let it sleep
+    assert not stay_awake(datetime(2026, 12, 19, 12, 0, tzinfo=UTC))  # Saturday
