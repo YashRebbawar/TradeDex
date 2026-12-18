@@ -1,6 +1,6 @@
 import "server-only";
 import type { OrderStatus, OrderTicket, Trade } from "../types";
-import { getDesk } from "../data";
+import { getDesk, isDemo } from "../data";
 import {
   audit,
   auditCountSince,
@@ -14,9 +14,11 @@ import {
   setPlanStatus,
   updateOrder,
 } from "../data/desk";
-import { broker } from "../broker";
+import { accountOf, broker, liveKeysSet } from "../broker";
 import type { Broker, BrokerOrder } from "../broker/types";
 import { isClosed } from "../review";
+import { GATE_REVIEWED, liveGate } from "../weekly";
+import { rMultiple } from "../format";
 import { zonedParts } from "../market-clock";
 import { fingerprint } from "./fingerprint";
 import type { PlanInput } from "./plan-math";
@@ -44,14 +46,33 @@ async function buyingPower(b: Broker | null): Promise<number | null> {
   }
 }
 
+/** Whether live orders may go out now, and if not, why. Paper tickets do not need it. */
+export function liveStatus(trades: Trade[], now: Date): { ready: boolean; why: string } {
+  if (isDemo()) return { ready: false, why: "demo mode never trades live" };
+  const g = liveGate(trades, now);
+  if (!g.passed) {
+    const month = g.monthOk ? "" : ", under a month of paper results";
+    return { ready: false, why: `${g.reviewed} of ${GATE_REVIEWED} paper trades reviewed, average ${rMultiple(g.avgR)}${month}` };
+  }
+  if (!liveKeysSet()) return { ready: false, why: "no live keys on the server" };
+  return { ready: true, why: "" };
+}
+
+/** The account a symbol's exit goes to: the open trade's own, else the desk's current one. */
+function exitAccount(symbol: string, trades: Trade[], deskPaper: boolean): boolean {
+  const open = trades.find((t) => t.symbol === symbol && !isClosed(t));
+  return open ? open.paper : deskPaper;
+}
+
 /** Everything the Planner needs to preview a plan exactly as the server will check it. */
 export async function plannerContext(now: Date) {
   const desk = await getDesk(now);
   const orders = await listOrders(recent());
-  const b = broker();
+  const b = broker(accountOf(desk.settings.paper));
   const bp = await buyingPower(b);
   const nyDate = zonedParts(now).date;
-  return { desk, nyDate, day: dayState(desk.trades, orders, desk.settings, nyDate, bp), brokerKind: b?.kind ?? null };
+  const day = dayState(desk.trades, orders, desk.settings, nyDate, bp, undefined, liveStatus(desk.trades, now));
+  return { desk, nyDate, day, brokerKind: b?.kind ?? null };
 }
 
 export async function createEntryTicket(p: PlanInput, withAlerts: boolean, now: Date): Promise<Outcome> {
@@ -96,7 +117,7 @@ export async function createEntryTicket(p: PlanInput, withAlerts: boolean, now: 
         legs: [],
         status: "waiting",
         error: null,
-        paper: true,
+        paper: t.paper,
       },
       userId,
     );
@@ -131,7 +152,8 @@ export async function createFlattenTicket(symbol: string, now: Date): Promise<Ou
   const waiting = orders.find((o) => o.kind === "flatten" && o.symbol === symbol && o.status === "waiting");
   if (waiting) return { ok: true, message: "A Close ticket is already waiting.", orderId: waiting.id };
   const desk = await getDesk(now);
-  const qty = await openQty(broker(), symbol, desk.trades);
+  const paper = exitAccount(symbol, desk.trades, desk.settings.paper);
+  const qty = await openQty(broker(accountOf(paper)), symbol, desk.trades);
   if (qty === null) return { ok: false, message: `No open position in ${symbol}.` };
   const t: FlattenTicket = {
     kind: "flatten",
@@ -140,7 +162,7 @@ export async function createFlattenTicket(symbol: string, now: Date): Promise<Ou
     qty,
     type: "market",
     timeInForce: "day",
-    paper: true,
+    paper,
     date: zonedParts(now).date,
   };
   const v = checkFlatten(t, qty);
@@ -160,7 +182,7 @@ export async function createFlattenTicket(symbol: string, now: Date): Promise<Ou
       legs: [],
       status: "waiting",
       error: null,
-      paper: true,
+      paper,
     },
     userId,
   );
@@ -175,7 +197,7 @@ export async function createCancelTicket(orderId: string, now: Date): Promise<Ou
   if (!target || target.kind !== "entry" || target.status !== "submitted" || !target.brokerOrderId) {
     return { ok: false, message: "Only a working, unfilled entry can be cancelled." };
   }
-  const t: CancelTicket = { kind: "cancel", symbol: target.symbol, brokerOrderId: target.brokerOrderId, paper: true, date: zonedParts(now).date };
+  const t: CancelTicket = { kind: "cancel", symbol: target.symbol, brokerOrderId: target.brokerOrderId, paper: target.paper, date: zonedParts(now).date };
   const order = await insertOrder(
     {
       planId: target.planId,
@@ -192,7 +214,7 @@ export async function createCancelTicket(orderId: string, now: Date): Promise<Ou
       legs: [],
       status: "waiting",
       error: null,
-      paper: true,
+      paper: t.paper,
     },
     userId,
   );
@@ -224,12 +246,13 @@ export async function approveTicket(id: string, now: Date): Promise<Outcome> {
   const sent = await auditCountSince(userId, "order_send", new Date(now.getTime() - 60_000).toISOString());
   if (sent >= MAX_SENDS_PER_MINUTE) return { ok: false, message: "Too many orders in the last minute. Wait a moment." };
 
-  const b = broker();
+  // Each ticket goes to its own account's broker; an exit is never sent to the other account.
+  const b = broker(accountOf(order.payload.paper));
   const desk = await getDesk(now);
   let v: Verdict;
   if (order.payload.kind === "entry") {
     const orders = await listOrders(recent());
-    const day = dayState(desk.trades, orders, desk.settings, nyDate, await buyingPower(b), id);
+    const day = dayState(desk.trades, orders, desk.settings, nyDate, await buyingPower(b), id, liveStatus(desk.trades, now));
     v = checkEntry(order.payload, desk.settings, day, now);
   } else if (order.payload.kind === "flatten") {
     v = checkFlatten(order.payload, await openQty(b, order.symbol, desk.trades));
@@ -244,8 +267,9 @@ export async function approveTicket(id: string, now: Date): Promise<Outcome> {
   await audit(userId, "order_send", { orderId: id, fingerprint: order.fingerprint, kind: order.kind });
 
   if (!b) {
-    await updateOrder(id, userId, { status: "failed", error: "No broker keys on the server." });
-    return { ok: false, message: "No broker keys on the server, so nothing was sent." };
+    const which = order.payload.paper ? "paper" : "live";
+    await updateOrder(id, userId, { status: "failed", error: `No ${which} broker keys on the server.` });
+    return { ok: false, message: `No ${which} broker keys on the server, so nothing was sent.` };
   }
   try {
     let result: BrokerOrder | null = null;
@@ -308,9 +332,10 @@ export async function rejectTicket(id: string): Promise<Outcome> {
 export async function refreshOrders(now: Date): Promise<OrderTicket[]> {
   const userId = await currentUserId();
   const orders = await listOrders(recent());
-  const b = broker();
+  const brokers = { paper: broker("paper"), live: broker("live") };
   const nyDate = zonedParts(now).date;
   for (const o of orders) {
+    const b = brokers[accountOf(o.paper)];
     if (o.status === "waiting" && o.payload.date !== nyDate) {
       await updateOrder(o.id, userId, { status: "expired" });
       o.status = "expired";

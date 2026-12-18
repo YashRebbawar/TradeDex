@@ -3,9 +3,10 @@ import type { EntryTicket } from "../desk/risk";
 import { nyTimeToDate } from "../market-clock";
 import { BrokerError, type Broker, type BrokerOrder, type Position } from "./types";
 
-// Paper only. The live endpoint is not in this file on purpose: it arrives with
-// the Phase 4 gate, behind its own typed confirmation.
-const TRADING = "https://paper-api.alpaca.markets";
+// One client per account. The live endpoint is used only with the live keys, which
+// the app asks for only after the live gate (see lib/weekly.ts liveGate and the
+// enforce_live_gate trigger); every live order still needs its own Approve.
+const TRADING = { paper: "https://paper-api.alpaca.markets", live: "https://api.alpaca.markets" } as const;
 const DATA = "https://data.alpaca.markets";
 
 type Raw = Record<string, unknown>;
@@ -32,13 +33,18 @@ function toOrder(o: Raw): BrokerOrder {
   };
 }
 
-export class AlpacaPaper implements Broker {
-  readonly kind = "alpaca-paper" as const;
+export class AlpacaBroker implements Broker {
+  readonly kind: "alpaca-paper" | "alpaca-live";
+  private trading: string;
   constructor(
     private keyId: string,
     private secret: string,
+    account: "paper" | "live",
     private feed: string = "iex",
-  ) {}
+  ) {
+    this.kind = account === "paper" ? "alpaca-paper" : "alpaca-live";
+    this.trading = TRADING[account];
+  }
 
   private async call(method: "GET" | "POST" | "DELETE", url: string, body?: unknown): Promise<unknown> {
     const res = await fetch(url, {
@@ -79,48 +85,48 @@ export class AlpacaPaper implements Broker {
       client_order_id: clientOrderId,
     };
     if (t.entryType === "stop_limit") body.stop_price = t.entry.toFixed(2);
-    return toOrder((await this.call("POST", `${TRADING}/v2/orders`, body)) as Raw);
+    return toOrder((await this.call("POST", `${this.trading}/v2/orders`, body)) as Raw);
   }
 
   async flatten(symbol: string, qty: number, clientOrderId: string): Promise<BrokerOrder> {
-    const open = ((await this.call("GET", `${TRADING}/v2/orders?status=open&symbols=${encodeURIComponent(symbol)}&nested=true`)) ??
+    const open = ((await this.call("GET", `${this.trading}/v2/orders?status=open&symbols=${encodeURIComponent(symbol)}&nested=true`)) ??
       []) as Raw[];
-    for (const o of open) await this.call("DELETE", `${TRADING}/v2/orders/${o.id}`);
+    for (const o of open) await this.call("DELETE", `${this.trading}/v2/orders/${o.id}`);
     // Shares stay held by the bracket legs until their cancels land.
     for (let i = 0; i < 20; i++) {
-      const still = ((await this.call("GET", `${TRADING}/v2/orders?status=open&symbols=${encodeURIComponent(symbol)}`)) ?? []) as Raw[];
+      const still = ((await this.call("GET", `${this.trading}/v2/orders?status=open&symbols=${encodeURIComponent(symbol)}`)) ?? []) as Raw[];
       if (still.length === 0) break;
       await new Promise((r) => setTimeout(r, 250));
     }
     const body = { symbol, qty: String(qty), side: "sell", type: "market", time_in_force: "day", client_order_id: clientOrderId };
-    return toOrder((await this.call("POST", `${TRADING}/v2/orders`, body)) as Raw);
+    return toOrder((await this.call("POST", `${this.trading}/v2/orders`, body)) as Raw);
   }
 
   async cancel(brokerOrderId: string): Promise<void> {
-    await this.call("DELETE", `${TRADING}/v2/orders/${encodeURIComponent(brokerOrderId)}`);
+    await this.call("DELETE", `${this.trading}/v2/orders/${encodeURIComponent(brokerOrderId)}`);
   }
 
   async order(brokerOrderId: string): Promise<BrokerOrder | null> {
-    const o = await this.call("GET", `${TRADING}/v2/orders/${encodeURIComponent(brokerOrderId)}?nested=true`);
+    const o = await this.call("GET", `${this.trading}/v2/orders/${encodeURIComponent(brokerOrderId)}?nested=true`);
     return o ? toOrder(o as Raw) : null;
   }
 
   async orderByClientId(clientOrderId: string): Promise<BrokerOrder | null> {
-    const o = await this.call("GET", `${TRADING}/v2/orders:by_client_order_id?client_order_id=${encodeURIComponent(clientOrderId)}`);
+    const o = await this.call("GET", `${this.trading}/v2/orders:by_client_order_id?client_order_id=${encodeURIComponent(clientOrderId)}`);
     return o ? toOrder(o as Raw) : null;
   }
 
   async position(symbol: string): Promise<Position | null> {
-    const p = (await this.call("GET", `${TRADING}/v2/positions/${encodeURIComponent(symbol)}`)) as Raw | null;
+    const p = (await this.call("GET", `${this.trading}/v2/positions/${encodeURIComponent(symbol)}`)) as Raw | null;
     return p ? toPosition(p) : null;
   }
 
   async positions(): Promise<Position[]> {
-    return (((await this.call("GET", `${TRADING}/v2/positions`)) ?? []) as Raw[]).map(toPosition);
+    return (((await this.call("GET", `${this.trading}/v2/positions`)) ?? []) as Raw[]).map(toPosition);
   }
 
   async buyingPower(): Promise<number | null> {
-    const a = (await this.call("GET", `${TRADING}/v2/account`)) as Raw | null;
+    const a = (await this.call("GET", `${this.trading}/v2/account`)) as Raw | null;
     return a ? num(a.buying_power) : null;
   }
 

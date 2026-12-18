@@ -140,35 +140,37 @@ def build_trades(
     implied = implied or {}
     trades: list[Trade] = []
     used: set[int] = set()
-    open_by_symbol: dict[str, Trade] = {}
-    position: dict[str, Decimal] = {}
+    # Paper and live are separate accounts: a position is per (account, symbol), never mixed.
+    open_by_key: dict[tuple[bool, str], Trade] = {}
+    position: dict[tuple[bool, str], Decimal] = {}
 
     for f in sorted(fills, key=lambda f: (f.filled_at, f.broker_fill_id)):
-        pos = position.get(f.symbol, Decimal(0))
-        t = open_by_symbol.get(f.symbol)
+        key = (f.paper, f.symbol)
+        pos = position.get(key, Decimal(0))
+        t = open_by_key.get(key)
         if f.side == "buy":
             if t is None:
                 date = ny_date(f.filled_at)
                 plan = match_plan(f.symbol, date, f.price, plans, used) or implied.get(f.broker_order_id)
                 t = Trade(id=str(uuid.uuid5(TRADE_NS, f.broker_fill_id)), symbol=f.symbol, date=date, plan=plan)
-                open_by_symbol[f.symbol] = t
+                open_by_key[key] = t
                 trades.append(t)
             t.entry_fills.append(f)
-            position[f.symbol] = pos + f.qty
+            position[key] = pos + f.qty
         else:
             if t is None:
                 # A sell with nothing open from these fills (e.g. bought before the sync window): skip it.
                 continue
             t.exit_fills.append(f)
-            position[f.symbol] = pos - f.qty
-            if position[f.symbol] <= 0:
-                position[f.symbol] = Decimal(0)
-                del open_by_symbol[f.symbol]
+            position[key] = pos - f.qty
+            if position[key] <= 0:
+                position[key] = Decimal(0)
+                del open_by_key[key]
 
     per_day: dict[str, int] = {}
     for t in sorted(trades, key=lambda t: t.entered_at):
         per_day[t.date] = per_day.get(t.date, 0) + 1
-        _settle(t, limits, per_day[t.date], t.symbol in open_by_symbol and open_by_symbol[t.symbol] is t, now)
+        _settle(t, limits, per_day[t.date], open_by_key.get((t.paper, t.symbol)) is t, now)
         if approved_entries is not None and t.entry_fills[0].broker_order_id not in approved_entries:
             t.rule_breaks.insert(0, "Entry without an approved ticket")
             if t.rules_followed is not None:

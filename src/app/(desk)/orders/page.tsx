@@ -6,7 +6,7 @@ import type { OrderTicket, PlanRow } from "@/lib/types";
 import { listPlans } from "@/lib/data/desk";
 import { ReplayView } from "@/components/replay-panel";
 import { getDesk } from "@/lib/data";
-import { broker } from "@/lib/broker";
+import { accountOf, broker } from "@/lib/broker";
 import { refreshOrders } from "@/lib/desk/tickets";
 import { describe } from "@/lib/desk/risk";
 import { NY, formatIn, zonedParts } from "@/lib/market-clock";
@@ -47,7 +47,7 @@ async function Desk() {
   await connection();
   const now = new Date();
   const [orders, desk] = await Promise.all([refreshOrders(now), getDesk(now)]);
-  const b = broker();
+  const b = broker(accountOf(desk.settings.paper));
   const nyDate = zonedParts(now).date;
   const waiting = orders.filter((o) => o.status === "waiting");
   const placed = orders.filter((o) => o.status !== "waiting");
@@ -60,7 +60,12 @@ async function Desk() {
     <div className="grid gap-4">
       {!b && (
         <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">
-          No Alpaca paper keys on the server. Approving a ticket will not send anything.
+          No Alpaca {desk.settings.paper ? "paper" : "live"} keys on the server. Approving a ticket will not send anything.
+        </p>
+      )}
+      {!desk.settings.paper && (
+        <p className="rounded-md border border-loss/50 bg-loss/10 px-3 py-2 text-sm font-semibold text-loss">
+          LIVE: new tickets go to your live Alpaca account and use real money. Each one still needs its own Approve.
         </p>
       )}
       {b?.kind === "simulated" && (

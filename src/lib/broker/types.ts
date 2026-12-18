@@ -15,7 +15,7 @@ export type BrokerOrder = {
 export type Position = { symbol: string; qty: number; avgEntry: number; lastPrice: number | null };
 
 export interface Broker {
-  readonly kind: "alpaca-paper" | "simulated";
+  readonly kind: "alpaca-paper" | "alpaca-live" | "simulated";
   /** Sends a bracket order: entry, then a stop and a target once filled. */
   submitEntry(t: EntryTicket, clientOrderId: string): Promise<BrokerOrder>;
   /** Cancels every open order in the symbol (the bracket legs), then sells `qty` at market. */

@@ -75,7 +75,12 @@ describe("risk check", () => {
   it("blocks outside market days and live mode", () => {
     const sat = checkEntry({ ...ibit, date: "2026-12-19" }, S, EMPTY_DAY, new Date("2026-12-19T15:05:00Z"));
     expect(sat.reasons).toContain("The market is closed today");
-    expect(checkEntry({ ...ibit, paper: false }, S, EMPTY_DAY, IN_WINDOW).reasons).toContain("Live trading is locked");
+    expect(checkEntry({ ...ibit, paper: false }, S, EMPTY_DAY, IN_WINDOW).reasons[0]).toMatch(/^Ticket is for the live account; the desk is now paper/);
+    const live = { ...S, paper: false };
+    expect(checkEntry({ ...ibit, paper: false }, live, EMPTY_DAY, IN_WINDOW).reasons[0]).toMatch(/^Live trading is locked/);
+    expect(checkEntry(ibit, live, EMPTY_DAY, IN_WINDOW).reasons[0]).toMatch(/^Ticket is for the paper account; the desk is now live/);
+    const ready = { ...EMPTY_DAY, live: { ready: true, why: "" } };
+    expect(checkEntry({ ...ibit, paper: false }, live, ready, IN_WINDOW).checks.find((c) => c.rule === "Account")).toMatchObject({ ok: true, detail: "LIVE account: real money" });
   });
   it("never blocks an exit for limits, only for a missing position", () => {
     const t = { kind: "flatten" as const, symbol: "IBIT", side: "sell" as const, qty: 145, type: "market" as const, timeInForce: "day" as const, paper: true, date: "2026-12-17" };

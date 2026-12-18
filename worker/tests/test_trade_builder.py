@@ -92,3 +92,17 @@ def test_two_round_trips_are_two_trades_with_stable_ids_and_a_day_limit():
 
 def test_sell_without_an_open_buy_is_ignored():
     assert build_trades([fill(1, "sell", 5, "10", at("10:00"), "manual")], [], LIMITS) == []
+
+
+def test_paper_and_live_positions_in_one_symbol_stay_apart():
+    live = lambda f: Fill(f.broker_fill_id, f.broker_order_id, f.symbol, f.side, f.qty, f.price, f.filled_at, f.leg, False)  # noqa: E731
+    fills = [
+        fill(1, "buy", 145, "25.74", at("9:52"), "entry"),
+        live(fill(2, "buy", 10, "25.80", at("9:53"), "entry", "o9")),
+        fill(3, "sell", 145, "26.11", at("11:10"), "target", "o2"),
+    ]
+    trades = build_trades(fills, [IBIT_PLAN], LIMITS, now=at("12:00"))
+    paper = next(t for t in trades if t.paper)
+    real = next(t for t in trades if not t.paper)
+    assert paper.qty == D("145") and paper.exit_price == D("26.1100")
+    assert real.qty == D("10") and real.exit_price is None

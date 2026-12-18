@@ -14,7 +14,7 @@ const WORKING: OrderStatus[] = ["waiting", "submitting", "submitted"];
  * Today's state for the risk check: trades and risk so far, including entries
  * sent but not yet showing as trades, and symbols already in play.
  */
-export function dayState(trades: Trade[], orders: OrderTicket[], s: Settings, nyDate: string, buyingPower: number | null, exceptOrderId?: string): DayState {
+export function dayState(trades: Trade[], orders: OrderTicket[], s: Settings, nyDate: string, buyingPower: number | null, exceptOrderId?: string, live?: DayState["live"]): DayState {
   const limits = limitsUsed(trades, s, nyDate);
   const tradedToday = new Set(trades.filter((t) => t.date === nyDate).map((t) => t.symbol));
   const pendingEntries = orders.filter(
@@ -38,6 +38,7 @@ export function dayState(trades: Trade[], orders: OrderTicket[], s: Settings, ny
     riskUsed: round2(limits.riskUsed + pendingRisk),
     busySymbols: [...busy],
     buyingPower,
+    live,
   };
 }
 
@@ -74,7 +75,7 @@ export function buildEntry(p: PlanInput, s: Settings, day: DayState, now: Date):
     stop,
     target,
     timeInForce: "day",
-    paper: true,
+    paper: s.paper,
     date: zonedParts(now).date,
   };
   return { ...base, rr: rewardRisk(fill, stop, target), ticket, verdict: checkEntry(ticket, s, day, now), problem: null };

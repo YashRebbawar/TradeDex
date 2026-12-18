@@ -4,9 +4,14 @@ scan for setups and read the news on schedule.
     python -m desk_worker.main          # loop, each minute from 04:00 to 20:30 New York time
     python -m desk_worker.main --once   # one sync, for a cron job
     python -m desk_worker.main --scan daily|orb   # one scan now, then exit
+    python -m desk_worker.main --report [MONDAY]  # email a weekly report now, then exit
+
+The loop also emails the weekly report once a week, from Saturday 08:00 IST.
 
 Environment: DATABASE_URL, DESK_USER_ID, ALPACA_KEY_ID, ALPACA_SECRET_KEY,
-optional ALPACA_PAPER (default "true") and ALPACA_FEED (default "iex").
+optional ALPACA_PAPER (default "true"; "false" is refused) and ALPACA_FEED (default "iex").
+Live fills: optional ALPACA_LIVE_KEY_ID and ALPACA_LIVE_SECRET_KEY, read like the paper keys.
+Weekly report: the Settings notify email, RESEND_API_KEY and ALERT_EMAIL_FROM; optional APP_URL for a link.
 Alerts: VAPID_PRIVATE_KEY and VAPID_SUBJECT for web push; RESEND_API_KEY and ALERT_EMAIL_FROM for email.
 Scanner: optional SCAN_UNIVERSE (a CSV of symbol,name,sector; default data/universe.csv).
 News: SEC_USER_AGENT (or Settings) with a contact email, for SEC filings.
@@ -21,9 +26,11 @@ import logging
 import os
 import sys
 import time as clock
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from . import news as newsmod
+from . import report
 from . import scanner
 from .alerts import Alert, Quote, due
 from .alpaca import Alpaca
@@ -40,23 +47,37 @@ ACTIVE_TO = time(20, 30)
 OVERLAP = timedelta(minutes=10)
 
 
-def sync_once(db: DeskDB, broker: Alpaca, now: datetime) -> dict:
+def sync_once(db: DeskDB, brokers: Alpaca | list[Alpaca], now: datetime) -> dict:
+    """Reads fills from each account (paper, and live when its keys are set) and rebuilds trades.
+
+    Trades are grouped by account and symbol, so a paper and a live position in one name never mix.
+    """
+    brokers = brokers if isinstance(brokers, list) else [brokers]
     limits = db.limits()
     since = db.last_sync()
-    activities = broker.fill_activities(since - OVERLAP if since else now - timedelta(days=30))
-    added = db.save_fills([broker.to_fill(a) for a in activities])
+    activities = 0
+    added = 0
+    for b in brokers:
+        acts = b.fill_activities(since - OVERLAP if since else now - timedelta(days=30))
+        activities += len(acts)
+        added += db.save_fills([b.to_fill(a) for a in acts])
 
     fills = db.recent_fills(days=7)
     plans = db.plans_since(ny_date(now - timedelta(days=7)))
-    entry_orders = {f.broker_order_id for f in fills if f.leg == "entry"}
-    implied = {oid: p for oid in entry_orders if (p := broker.implied_plan(oid)) is not None}
+    by_account = {b.paper: b for b in brokers}
+    implied = {}
+    for f in fills:
+        b = by_account.get(f.paper)
+        if f.leg == "entry" and b is not None and f.broker_order_id not in implied:
+            implied[f.broker_order_id] = b.implied_plan(f.broker_order_id)
+    implied = {k: v for k, v in implied.items() if v is not None}
     trades = build_trades(fills, plans, limits, implied=implied, now=now, approved_entries=db.approved_entry_ids())
     db.save_trades(trades)
 
-    db.mark_prices(broker.latest_prices(db.open_trade_symbols()))
+    db.mark_prices(brokers[0].latest_prices(db.open_trade_symbols()))
     db.record_sync(now)
     db.commit()
-    return {"activities": len(activities), "new_fills": added, "trades": len(trades)}
+    return {"activities": activities, "new_fills": added, "trades": len(trades)}
 
 
 def check_alerts(db: DeskDB, broker: Alpaca, notifier: Notifier, now: datetime) -> int:
@@ -161,6 +182,33 @@ def check_news(db: DeskDB, broker: Alpaca, sec: dict, now: datetime) -> int:
     return n
 
 
+IST = ZoneInfo("Asia/Kolkata")
+
+
+def send_weekly_report(db: DeskDB, notifier: Notifier, now: datetime, monday: str, app_url: str = "") -> bool:
+    """Emails the report for the week starting `monday`. Returns whether an email went out.
+
+    The week is recorded as done either way: the report is always on the Review page, and an
+    unconfigured email must not make the worker retry every minute all weekend.
+    """
+    trades = db.review_trades()
+    replays = db.plan_replays(sorted({t["planId"] for t in trades if t["planId"]}))
+    subject, body = report.email_text(report.weekly_report(trades, replays, monday, now), app_url)
+    sent = notifier.email(db.notify_email(), subject, body)
+    db.record_weekly_report(date.fromisoformat(monday))
+    db.commit()
+    return sent
+
+
+def check_weekly_report(db: DeskDB, notifier: Notifier, now: datetime, app_url: str = "") -> str | None:
+    monday = report.report_due(now, db.last_weekly_report(), IST)
+    if monday is None:
+        return None
+    sent = send_weekly_report(db, notifier, now, monday, app_url)
+    log.info("weekly report %s: %s", monday, "emailed" if sent else "not emailed (no notify email or RESEND_API_KEY); it is on the Review page")
+    return monday
+
+
 def active(now: datetime) -> bool:
     ny = now.astimezone(NY)
     return ny.weekday() < 5 and ACTIVE_FROM <= ny.time() <= ACTIVE_TO
@@ -170,19 +218,43 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--once", action="store_true", help="sync once and exit")
     ap.add_argument("--scan", choices=("daily", "orb"), help="run one scan now and exit")
+    ap.add_argument("--report", metavar="MONDAY", nargs="?", const="last",
+                    help="email the weekly report now (for the week starting MONDAY, default the last full week) and exit")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
     env = os.environ
-    paper = env.get("ALPACA_PAPER", "true").lower() != "false"
-    if not paper:
-        log.error("Live keys are not used before the Phase 4 gate. Set ALPACA_PAPER=true.")
+    if env.get("ALPACA_PAPER", "true").lower() == "false":
+        log.error("ALPACA_KEY_ID must be paper keys. Live keys go in ALPACA_LIVE_KEY_ID and ALPACA_LIVE_SECRET_KEY.")
         return 2
-    broker = Alpaca(env["ALPACA_KEY_ID"], env["ALPACA_SECRET_KEY"], paper=True, feed=env.get("ALPACA_FEED", "iex"))
+    feed = env.get("ALPACA_FEED", "iex")
+    broker = Alpaca(env["ALPACA_KEY_ID"], env["ALPACA_SECRET_KEY"], paper=True, feed=feed)
+    brokers = [broker]
+    if env.get("ALPACA_LIVE_KEY_ID") and env.get("ALPACA_LIVE_SECRET_KEY"):
+        # Read-only like the paper client: fills from the live account, once the app has unlocked it.
+        brokers.append(Alpaca(env["ALPACA_LIVE_KEY_ID"], env["ALPACA_LIVE_SECRET_KEY"], paper=False, feed=feed))
+    app_url = env.get("APP_URL", "")
     db = DeskDB(env["DATABASE_URL"], env["DESK_USER_ID"])
     notifier = Notifier(env.get("VAPID_PRIVATE_KEY"), env.get("VAPID_SUBJECT"), env.get("RESEND_API_KEY"), env.get("ALERT_EMAIL_FROM"))
 
     sec: dict = {}
+    if args.report:
+        now = datetime.now(timezone.utc)
+        if args.report == "last":
+            today = now.astimezone(IST).date()  # the latest week whose Friday has passed
+            monday = (today - timedelta(days=today.weekday() + (0 if today.weekday() >= 5 else 7))).isoformat()
+        else:
+            monday = args.report
+        try:
+            if date.fromisoformat(monday).weekday() != 0:
+                raise ValueError
+        except ValueError:
+            print(f"{monday} is not a Monday (YYYY-MM-DD)")
+            db.close()
+            return 1
+        print("emailed" if send_weekly_report(db, notifier, now, monday, app_url) else "not emailed: set notify email and RESEND_API_KEY")
+        db.close()
+        return 0
     if args.scan:
         now = datetime.now(timezone.utc)
         if args.scan == "daily":
@@ -209,9 +281,15 @@ def main() -> int:
                     except Exception:  # one failing job never stops the fill sync
                         db.rollback()
                         log.exception("%s failed", job)
+            if not args.once:
+                try:  # Saturday, outside the trading window
+                    check_weekly_report(db, notifier, now, app_url)
+                except Exception:
+                    db.rollback()
+                    log.exception("weekly report failed")
             if args.once or active(now):
                 try:
-                    log.info("sync %s", sync_once(db, broker, now))
+                    log.info("sync %s", sync_once(db, brokers, now))
                     rung = check_alerts(db, broker, notifier, now)
                     if rung:
                         log.info("alerts rung: %d", rung)

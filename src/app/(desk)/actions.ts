@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { saveSettings, updateTradeNotes } from "@/lib/data";
+import { getDesk, saveSettings, updateTradeNotes } from "@/lib/data";
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");
 const money = z.coerce.number().positive().max(10_000_000);
@@ -41,8 +41,9 @@ export async function saveSettingsAction(_prev: FormState, form: FormData): Prom
     return { ok: false, message: "Check the highlighted fields.", errors };
   }
   try {
-    // Paper stays on: the live switch is locked until the Phase 4 gate passes.
-    await saveSettings({ ...parsed.data, paper: true });
+    // The account mode is not part of this form: it changes only through the live switch.
+    const { settings } = await getDesk(new Date());
+    await saveSettings({ ...parsed.data, paper: settings.paper });
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "Could not save." };
   }

@@ -58,6 +58,8 @@ export type Trade = {
   notes: string;
   mood: string | null;
   screenshotUrl: string | null;
+  /** When you reviewed the trade in the Journal; reviewed paper trades count toward the live gate. */
+  reviewedAt: string | null;
   paper: boolean;
 };
 

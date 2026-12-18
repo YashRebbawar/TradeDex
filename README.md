@@ -1,6 +1,6 @@
 # Day Trading Desk
 
-A private web app that runs one day trade from setup to exit and keeps an honest record of every trade. This repository holds **Phase 1 (the Journal MVP)**, **Phase 2 (planning and placing orders)** and **Phase 3 (scanner, watchlist, news and replay odds)** from the website plan.
+A private web app that runs one day trade from setup to exit and keeps an honest record of every trade. This repository holds **Phase 1 (the Journal MVP)**, **Phase 2 (planning and placing orders)**, **Phase 3 (scanner, watchlist, news and replay odds)** and **Phase 4 (review and the locked live switch)** from the website plan.
 
 Phase 1:
 
@@ -26,6 +26,16 @@ Phase 3:
 - **Replay** (Planner step 3): 10,000 simulated sessions built from the symbol's own recent full 5-minute sessions (about 60, at least 20), plus the same rule replayed on each real session, shown as odds and a one-line verdict and labelled as a simulation. Seeded, so the same plan gives the same numbers. The result is saved with the plan and shown on the ticket at the Order desk
 - Scanner and Review show the Phase 3 gate: the first opening-range scan of a day covers 200 names and finishes by 9:55 ET
 
+Phase 4:
+
+- **Weekly report** on Review: any week, Monday to Friday by the New York trading day of the entry, with paper and live kept apart. It shows trades, win rate, average and total R and dollars, best and worst trade, each setup, rule breaks, replay odds against what happened, and how many of the week's trades you have reviewed. The worker emails the same report each **Saturday from 08:00 IST**, once per week (the Python port in `worker/desk_worker/report.py` is tested against the same fixture as the app, `tests/fixtures/weekly.json`)
+- **Rule-break tracking**: every break by kind (trades without a stop, limits overridden, late exits), how often, the R of those trades, the last time, and a count per week for 8 weeks
+- **Replay vs. real**: for closed trades whose plan carried replay odds, the targets and stops the replay expected against what happened, the predicted and actual average R, and a Brier score, with a plain note on how little a few trades say
+- **Reviews in the Journal**: **Mark reviewed** on each closed trade, and a filter for unreviewed ones. Only the review date can be written from the browser; the numbers still come from fills
+- **The live switch**, built but locked until the gate passes: 40 or more closed paper trades reviewed, an average above 0R over **all** closed paper trades with a stop (not only the reviewed ones), and at least 30 days of paper results. Settings shows the checklist; once it passes, you type `GO LIVE` from a session signed in with your second factor. The database trigger checks the gate and the second factor again. Going back to paper is always one click, and both switches are in the audit log
+- **Paper and live kept apart**: separate key variables, a separate broker client per account, tickets that carry their account (a paper ticket cannot be approved once the desk is live, and the reverse), exits sent to the account that holds the position, trades grouped by account, and a red LIVE banner on every page while the desk is live
+- **Connection test** in Settings for the paper and live keys (reads buying power, places nothing)
+
 ## Try it in demo mode
 
 ```bash
@@ -37,7 +47,7 @@ Open http://localhost:3000. With no Supabase settings the app runs on in-memory 
 
 ## Set up for real
 
-1. **Supabase**: create a project, then run `supabase/migrations/0001_schema.sql`, `0002_phase2_orders_alerts.sql` and `0003_phase3_scanner_news.sql`, in that order (SQL editor or `supabase db push`). In Auth settings turn off sign-ups, create your user, enable TOTP MFA, and set the session time-box to 12 hours.
+1. **Supabase**: create a project, then run `supabase/migrations/0001_schema.sql`, `0002_phase2_orders_alerts.sql`, `0003_phase3_scanner_news.sql` and `0004_phase4_review_live.sql`, in that order (SQL editor or `supabase db push`). In Auth settings turn off sign-ups, create your user, enable TOTP MFA, and set the session time-box to 12 hours.
 2. **Web app**: copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `ALLOWED_EMAIL`. For Phase 2 add:
    - `SUPABASE_SERVICE_ROLE_KEY`: the server writes orders with it; the browser can only read them
    - `ALPACA_PAPER_KEY_ID` and `ALPACA_PAPER_SECRET_KEY`: your Alpaca **paper** keys. The app's broker client talks only to `paper-api.alpaca.markets`
@@ -57,11 +67,15 @@ Open http://localhost:3000. With no Supabase settings the app runs on in-memory 
 
    For the scanner and news (Phase 3) the worker uses the same Alpaca keys. Each weekday it runs the daily scan once from 07:00 ET and the opening-range scan at each 5-minute cutoff from 9:50 ET, once each, and reads news every 15 minutes from 07:00 to 16:30 ET for your watchlist, open positions, today's plans and working tickets. Set `SEC_USER_AGENT` (or fill it in Settings) to a name and email, as the SEC asks, to also read 8-K filings; without it only headlines are read. `SCAN_UNIVERSE` points to another CSV of `symbol,name,sector` if you do not want the 244 names in `worker/desk_worker/data/universe.csv`; your watchlist is always added. `python -m desk_worker.main --scan orb` (or `daily`) runs one scan now. The web app needs `ALPACA_PAPER_KEY_ID` / `ALPACA_PAPER_SECRET_KEY` for quotes and the replay's 5-minute bars.
 
+   For the weekly report (Phase 4) set your email in Settings plus `RESEND_API_KEY` and `ALERT_EMAIL_FROM`; `APP_URL` (your deployed address) adds a link to the week on Review. The loop sends it from Saturday 08:00 IST and records the week as done even when email is not set up, since the report is always on Review. `python -m desk_worker.main --report` emails the last full week now; `--report 2026-12-07` a given week.
+
    For alerts also set `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (a `mailto:` address), and for the email fallback `RESEND_API_KEY` and `ALERT_EMAIL_FROM`. Each minute, after the sync, the worker checks open alert rules against Alpaca snapshots. It marks an alert as fired before sending it, so one alert never rings twice. The worker never places, changes or cancels an order.
+
+4. **Live, only after the paper review.** When Settings shows the gate passed, add your Alpaca **live** keys as `ALPACA_LIVE_KEY_ID` / `ALPACA_LIVE_SECRET_KEY` to the web app (it sends approved live orders to `api.alpaca.markets`) and the same two to the worker (it reads live fills, GET only). Keep the paper keys: Review and the gate keep counting paper. Then switch on the Settings page.
 
 ## How trades are built
 
-The worker reads Alpaca FILL activities, stores them in `fills` (idempotent on the broker's fill id) and rebuilds the last seven days of trades. A trade is one round trip from flat to flat for a symbol. Its stop and target come from a saved plan for that symbol and day, or else from the entry's bracket-order legs. Without a stop it gets no result in R and is flagged **No stop set**.
+The worker reads Alpaca FILL activities, stores them in `fills` (idempotent on the broker's fill id) and rebuilds the last seven days of trades. A trade is one round trip from flat to flat for a symbol in one account (paper or live). Its stop and target come from a saved plan for that symbol and day, or else from the entry's bracket-order legs. Without a stop it gets no result in R and is flagged **No stop set**.
 
 Rule breaks recorded per trade: no stop, risk at the stop over the max loss per trade, entry outside the entry window, over the trades-per-day limit, exit more than 0.1R beyond the stop, held past flat-by, held overnight.
 
@@ -72,16 +86,16 @@ Rule breaks recorded per trade: no stop, risk at the stop over the max loss per 
 - **Stop and target before entry.** Every entry is a bracket order with its stop and target attached; the risk check refuses a ticket without both, or with reward:risk under your minimum.
 - **Limits block entries, never exits.** Close position checks only that the position exists and the quantity is not larger. It still needs its own Approve.
 - **No single-leg cancel.** Cancelling one leg of an Alpaca bracket cancels the whole group, which would leave the position without its stop. The desk offers only Cancel entry (before it fills) and Close position.
-- **Paper only.** The live switch is disabled in the app, the database trigger refuses it until 40+ closed paper trades average above 0R, and the worker will not run on live keys.
-- **Keys never reach the browser.** Alpaca keys live only in server environment variables. The worker's Alpaca client can only make GET requests.
+- **Paper by default; live is locked behind the gate.** The app and the database trigger both refuse live until 40+ reviewed paper trades, an average above 0R over every closed paper trade with a stop, a month of paper results, and a second-factor session. Demo mode never trades live. Each ticket names its account, and the risk check refuses it if the desk has switched since. The worker reads live fills but its Alpaca client can only make GET requests, and `ALPACA_KEY_ID` must be paper keys (`ALPACA_PAPER=false` is refused).
+- **Keys never reach the browser.** Alpaca keys live only in server environment variables, paper and live in separate ones, and are never logged. The worker's Alpaca client can only make GET requests.
 - **Numbers come from fills.** Signed-in users can edit a trade's notes, mood and screenshot only. Fills and broker accounts are read-only from the browser.
 - **Audit log.** Every settings change and paper/live switch writes an audit row that cannot be edited or deleted.
 
 ## Tests
 
 ```bash
-npm test                                         # R math, market clock, review stats, plan math, sizing, risk check, replay, scanner helpers
-cd worker && pip install -r requirements-dev.txt && python -m pytest   # trade builder, Alpaca mapping, alert rules, scans, news
+npm test                                         # R math, market clock, review stats, plan math, sizing, risk check, replay, scanner helpers, weekly report, rule breaks, live gate
+cd worker && pip install -r requirements-dev.txt && python -m pytest   # trade builder, Alpaca mapping, alert rules, scans, news, weekly report and its Saturday timing
 ```
 
 ## Not done yet, and known limits
@@ -89,6 +103,8 @@ cd worker && pip install -r requirements-dev.txt && python -m pytest   # trade b
 - **Passkeys.** The plan asks for passkey or TOTP; this build has TOTP. Add passkeys when Supabase Auth supports them for your project.
 - **Holiday list.** NYSE holidays and early closes for 2026–2027 are a fixed list in `src/lib/market-clock.ts`. Check them against the NYSE calendar each year.
 - **The Phase 2 gate is not met yet.** It needs 10 real paper trades placed through the Order desk; Review tracks it. The Phase 1 gate (every fill in the Journal within a minute) also has to be checked against your Alpaca paper account.
+- **The live gate is not met, by design.** It needs 40 reviewed paper trades over at least a month with an average above 0R. Nothing in this build has been run against a live Alpaca account; the live path was tested only with the simulated broker and the database trigger on a local Postgres.
+- **The second factor for going live** comes from the session's Supabase assurance level (aal2). Enrol TOTP before you need it.
 - **The Phase 3 gate is not checked on a real account yet.** In demo mode the sample scans finish at 9:50, but demo scans never count. Run the worker on a weekday morning and watch Review.
 - **IEX feed.** Alpaca's free IEX feed misses 5-minute bars for thin names: those charts are counted as unusable in the scan, and the replay refuses a symbol with fewer than 20 full sessions. The SIP feed (`ALPACA_FEED=sip`) needs a paid plan.
 - **Earnings dates are typed by hand** on the Watchlist: no free source gives them reliably. The warning only knows what you typed.

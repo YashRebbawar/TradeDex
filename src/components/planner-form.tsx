@@ -54,7 +54,7 @@ export function PlannerForm({
   initialSymbol: string;
   settings: Settings;
   day: DayState;
-  brokerKind: "alpaca-paper" | "simulated" | null;
+  brokerKind: "alpaca-paper" | "alpaca-live" | "simulated" | null;
   prefill?: PlannerPrefill;
   /** Earnings dates and recent news per symbol, from the Watchlist. */
   context?: Record<string, SymbolContext>;

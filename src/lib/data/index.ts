@@ -1,7 +1,7 @@
 import "server-only";
 import type { Desk, Settings, Trade } from "../types";
 import { supabaseConfigured, supabaseServer } from "../supabase/server";
-import { DEFAULT_SETTINGS, demoDesk, demoSaveSettings, demoUpdateNotes } from "./demo";
+import { DEFAULT_SETTINGS, demoDesk, demoPatchTrade, demoSaveSettings, demoUpdateNotes } from "./demo";
 
 export const isDemo = () => !supabaseConfigured();
 
@@ -38,6 +38,31 @@ export async function updateTradeNotes(id: string, notes: string, mood: string |
     .from("trades")
     .update({ notes, mood, updated_at: new Date().toISOString() })
     .eq("id", id);
+  if (error) throw new Error(error.message);
+}
+
+/** Marks a closed trade reviewed (or not). Reviewed paper trades count toward the live gate. */
+export async function setTradeReviewed(id: string, reviewed: boolean, now: Date): Promise<void> {
+  const reviewedAt = reviewed ? now.toISOString() : null;
+  if (isDemo()) return demoPatchTrade(id, { reviewedAt });
+  const db = await supabaseServer();
+  const { error } = await db.from("trades").update({ reviewed_at: reviewedAt }).eq("id", id).not("exit_price", "is", null);
+  if (error) throw new Error(error.message);
+}
+
+/**
+ * Paper or live. The database trigger refuses live until the gate passes and the
+ * session has its second factor; demo mode never goes live.
+ */
+export async function setAccountMode(paper: boolean): Promise<void> {
+  if (isDemo()) {
+    if (!paper) throw new Error("Demo mode cannot trade live.");
+    return;
+  }
+  const db = await supabaseServer();
+  const { data: auth } = await db.auth.getUser();
+  if (!auth.user) throw new Error("Not signed in.");
+  const { error } = await db.from("settings").update({ paper }).eq("user_id", auth.user.id);
   if (error) throw new Error(error.message);
 }
 
@@ -109,6 +134,7 @@ function tradeFromRow(r: Row): Trade {
     notes: String(r.notes ?? ""),
     mood: (r.mood as string) ?? null,
     screenshotUrl: (r.screenshot_url as string) ?? null,
+    reviewedAt: (r.reviewed_at as string) ?? null,
     paper: Boolean(r.paper),
   };
 }

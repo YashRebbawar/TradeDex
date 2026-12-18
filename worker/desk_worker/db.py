@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import psycopg
@@ -233,6 +233,52 @@ class DeskDB:
             (self.user_id, at),
         )
         return n
+
+    # -- weekly report -----------------------------------------------------------
+
+    def review_trades(self) -> list[dict]:
+        """Every trade, in the shape src/lib/weekly.ts reads (camelCase, numbers as floats, times as ISO in UTC)."""
+        rows = self.conn.execute(
+            """select id::text, plan_id::text, symbol, setup, date::text, entered_at, exited_at, exit_reason,
+                      result_usd, result_r, rule_breaks, paper, reviewed_at
+               from trades where user_id = %s order by entered_at, id""",
+            (self.user_id,),
+        ).fetchall()
+        iso = lambda t: t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if t else None  # noqa: E731
+        num = lambda x: float(x) if x is not None else None  # noqa: E731
+        return [
+            {"id": r["id"], "planId": r["plan_id"], "symbol": r["symbol"], "setup": r["setup"], "date": r["date"],
+             "enteredAt": iso(r["entered_at"]), "exitedAt": iso(r["exited_at"]), "exitReason": r["exit_reason"],
+             "resultUsd": num(r["result_usd"]), "resultR": num(r["result_r"]), "ruleBreaks": list(r["rule_breaks"] or []),
+             "paper": r["paper"], "reviewedAt": iso(r["reviewed_at"])}
+            for r in rows
+        ]
+
+    def plan_replays(self, ids: list[str]) -> dict[str, dict]:
+        """Replay odds saved with each plan, for plans whose replay ran (as planReplays in the app)."""
+        if not ids:
+            return {}
+        rows = self.conn.execute(
+            "select id::text, replay from plans where user_id = %s and id::text = any(%s) and replay is not null",
+            (self.user_id, ids),
+        ).fetchall()
+        out = {}
+        for r in rows:
+            rp = r["replay"] or {}
+            if rp.get("ok"):
+                out[r["id"]] = {k: float(rp[k]) for k in ("pTarget", "pStop", "pNeither", "avgR")}
+        return out
+
+    def last_weekly_report(self) -> date | None:
+        row = self.conn.execute("select last_weekly_report from worker_state where user_id = %s", (self.user_id,)).fetchone()
+        return (row or {}).get("last_weekly_report")
+
+    def record_weekly_report(self, monday: date) -> None:
+        self.conn.execute(
+            """insert into worker_state (user_id, last_weekly_report, updated_at) values (%s, %s, now())
+               on conflict (user_id) do update set last_weekly_report = excluded.last_weekly_report, updated_at = now()""",
+            (self.user_id, monday),
+        )
 
     def commit(self) -> None:
         self.conn.commit()

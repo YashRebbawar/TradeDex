@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { getDesk, isDemo } from "@/lib/data";
-import { liveGate } from "@/lib/review";
-import { rMultiple } from "@/lib/format";
+import { liveGate } from "@/lib/weekly";
+import { broker, liveKeysSet } from "@/lib/broker";
 import { LoadingBlock, PageHeader, Panel } from "@/components/ui";
 import { SettingsForm } from "@/components/settings-form";
+import { ConnectionTest, LiveSwitch } from "@/components/live-switch";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -22,9 +23,11 @@ export default function SettingsPage() {
 
 async function SettingsContent() {
   await connection();
-  const desk = await getDesk(new Date());
-  const gate = liveGate(desk.trades);
-  const brokerReady = Boolean(process.env.ALPACA_PAPER_KEY_ID);
+  const now = new Date();
+  const desk = await getDesk(now);
+  const gate = liveGate(desk.trades, now);
+  const demo = isDemo();
+  const keys = { paper: broker("paper") !== null, live: liveKeysSet() };
 
   return (
     <div className="grid gap-4">
@@ -33,35 +36,29 @@ async function SettingsContent() {
       </Panel>
 
       <Panel title="Broker connection">
-        <p className="text-sm">
-          Alpaca paper ·{" "}
-          {isDemo() ? (
-            <span className="text-muted">not connected in demo mode</span>
-          ) : brokerReady ? (
-            <span className="text-gain">keys set on the server</span>
-          ) : (
-            <span className="text-warn">no keys set</span>
-          )}
-        </p>
+        <ul className="grid gap-2 text-sm">
+          {(["paper", "live"] as const).map((a) => (
+            <li key={a} className="flex flex-wrap items-center gap-2">
+              <span>Alpaca {a} ·</span>
+              {demo && a === "paper" ? (
+                <span className="text-muted">simulated in demo mode</span>
+              ) : keys[a] ? (
+                <span className="text-gain">keys set on the server</span>
+              ) : (
+                <span className={a === "paper" ? "text-warn" : "text-muted"}>no keys set</span>
+              )}
+              {keys[a] && <ConnectionTest account={a} />}
+            </li>
+          ))}
+        </ul>
         <p className="mt-2 text-xs text-muted">
-          Keys live only in server environment variables and the worker&apos;s secrets, never in the browser or the database. Live keys
-          are added only after the paper review.
+          Keys live only in server environment variables and the worker&apos;s secrets, never in the browser or the database. Paper and
+          live keys are separate variables. Add live keys only after the paper review.
         </p>
       </Panel>
 
       <Panel title="Paper or live">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm">
-            <span className="font-semibold">Paper</span> · live is locked until 40+ paper trades average above 0R ({gate.trades} of 40,
-            average {rMultiple(gate.avgR)}).
-          </p>
-          <button disabled className="rounded-md border border-line px-3 py-1.5 text-sm text-muted disabled:cursor-not-allowed">
-            Switch to live · locked
-          </button>
-        </div>
-        <p className="mt-2 text-xs text-muted">
-          The database refuses the switch too, so it cannot be turned on by mistake. The typed confirmation arrives with Phase 4.
-        </p>
+        <LiveSwitch paper={desk.settings.paper} gate={gate} liveKeys={keys.live} demo={demo} />
       </Panel>
     </div>
   );

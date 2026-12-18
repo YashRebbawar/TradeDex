@@ -7,6 +7,8 @@ import { NY, formatIn } from "@/lib/market-clock";
 import { holdTime, pct, price, rMultiple, tone } from "@/lib/format";
 import { Empty, LoadingBlock, PageHeader, Panel, Result } from "@/components/ui";
 import { NotesForm } from "@/components/notes-form";
+import { ReviewToggle } from "@/components/review-toggle";
+import { GATE_REVIEWED, liveGate } from "@/lib/weekly";
 
 export const metadata: Metadata = { title: "Journal" };
 
@@ -31,9 +33,11 @@ export default function JournalPage({ searchParams }: PageProps<"/journal">) {
 }
 
 async function Journal({ filter, query }: { filter: JournalFilter; query: string }) {
-  const desk = await getDesk(new Date());
+  const now = new Date();
+  const desk = await getDesk(now);
   const trades = filterTrades(desk.trades, filter);
   const s = summarize("shown", trades);
+  const gate = liveGate(desk.trades, now);
 
   return (
     <>
@@ -47,7 +51,7 @@ async function Journal({ filter, query }: { filter: JournalFilter; query: string
       </PageHeader>
 
       <Panel className="mb-4">
-        <form className="grid grid-cols-2 gap-3 sm:grid-cols-6" role="search">
+        <form className="grid grid-cols-2 gap-3 sm:grid-cols-7" role="search">
           <label className="col-span-2 grid gap-1 text-xs text-muted sm:col-span-2">
             Setup
             <select name="setup" defaultValue={filter.setup ?? ""}>
@@ -78,7 +82,15 @@ async function Journal({ filter, query }: { filter: JournalFilter; query: string
             To
             <input type="date" name="to" defaultValue={filter.to ?? ""} />
           </label>
-          <div className="col-span-2 flex gap-2 sm:col-span-6">
+          <label className="grid gap-1 text-xs text-muted">
+            Reviewed
+            <select name="reviewed" defaultValue={filter.reviewed ?? ""}>
+              <option value="">Any</option>
+              <option value="no">Not yet</option>
+              <option value="yes">Reviewed</option>
+            </select>
+          </label>
+          <div className="col-span-2 flex gap-2 sm:col-span-7">
             <button className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-bg">Filter</button>
             <a href="/journal" className="rounded-md px-3 py-1.5 text-sm text-muted hover:text-ink">
               Clear
@@ -89,7 +101,8 @@ async function Journal({ filter, query }: { filter: JournalFilter; query: string
 
       <p className="mb-3 text-sm text-muted">
         {trades.length} trades · {s.trades} closed · win rate {pct(s.winRate)} · average{" "}
-        <span className={tone(s.avgR)}>{rMultiple(s.avgR)}</span> · total <span className={tone(s.totalR)}>{rMultiple(s.totalR)}</span>
+        <span className={tone(s.avgR)}>{rMultiple(s.avgR)}</span> · total <span className={tone(s.totalR)}>{rMultiple(s.totalR)}</span> ·{" "}
+        {gate.reviewed} of {GATE_REVIEWED} paper trades reviewed for the live gate
       </p>
 
       {trades.length === 0 ? (
@@ -109,9 +122,11 @@ async function Journal({ filter, query }: { filter: JournalFilter; query: string
                     <span className="col-start-1 row-start-2 sm:col-start-2 sm:row-start-1">
                       <span className="font-semibold">{t.symbol}</span>{" "}
                       <span className="text-sm text-muted">{t.setup}</span>
+                      {!t.paper && <span className="ml-2 rounded bg-loss px-1.5 py-0.5 text-[11px] font-semibold text-bg">LIVE</span>}
                       {t.ruleBreaks.length > 0 && (
                         <span className="ml-2 rounded bg-loss/15 px-1.5 py-0.5 text-[11px] text-loss">rule break</span>
                       )}
+                      {t.reviewedAt && <span className="ml-2 rounded bg-panel-2 px-1.5 py-0.5 text-[11px] text-muted">reviewed</span>}
                     </span>
                     <span className="hidden text-sm text-muted sm:inline">
                       {t.exitPrice === null
@@ -150,7 +165,10 @@ async function Journal({ filter, query }: { filter: JournalFilter; query: string
                         Slippage is $ per share against the plan; positive cost money. {t.paper ? "Paper trade." : "Live trade."}
                       </div>
                     </dl>
-                    <NotesForm id={t.id} notes={t.notes} mood={t.mood} />
+                    <div className="grid content-start gap-3">
+                      <NotesForm id={t.id} notes={t.notes} mood={t.mood} />
+                      {t.exitPrice !== null && <ReviewToggle id={t.id} reviewedAt={t.reviewedAt} symbol={t.symbol} />}
+                    </div>
                   </div>
                 </details>
               </li>

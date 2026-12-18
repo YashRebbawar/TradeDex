@@ -1,0 +1,289 @@
+{
+  "monday": "2026-12-07",
+  "asOf": "2026-12-12T03:00:00Z",
+  "replays": {
+    "p1": {
+      "pTarget": 0.4,
+      "pStop": 0.35,
+      "pNeither": 0.25,
+      "avgR": 0.1
+    },
+    "p2": {
+      "pTarget": 0.3,
+      "pStop": 0.45,
+      "pNeither": 0.25,
+      "avgR": -0.2
+    },
+    "p4": {
+      "pTarget": 0.33,
+      "pStop": 0.33,
+      "pNeither": 0.34,
+      "avgR": 0.05
+    },
+    "p5": {
+      "pTarget": 0.5,
+      "pStop": 0.3,
+      "pNeither": 0.2,
+      "avgR": 0.4
+    }
+  },
+  "trades": [
+    {
+      "id": "t1",
+      "planId": "p1",
+      "symbol": "AMD",
+      "setup": "opening-range breakout",
+      "date": "2026-12-07",
+      "enteredAt": "2026-12-07T14:52:00Z",
+      "exitedAt": "2026-12-07T16:10:00Z",
+      "exitReason": "target",
+      "resultUsd": 88,
+      "resultR": 2,
+      "ruleBreaks": [],
+      "paper": true,
+      "reviewedAt": "2026-12-08T03:00:00Z"
+    },
+    {
+      "id": "t2",
+      "planId": "p2",
+      "symbol": "NVDA",
+      "setup": "opening-range breakout",
+      "date": "2026-12-08",
+      "enteredAt": "2026-12-08T14:51:00Z",
+      "exitedAt": "2026-12-08T15:05:00Z",
+      "exitReason": "stop",
+      "resultUsd": -54,
+      "resultR": -1.2,
+      "ruleBreaks": [
+        "Exit below the stop: lost 1.2R"
+      ],
+      "paper": true,
+      "reviewedAt": null
+    },
+    {
+      "id": "t3",
+      "planId": null,
+      "symbol": "TSLA",
+      "setup": "unplanned",
+      "date": "2026-12-09",
+      "enteredAt": "2026-12-09T16:00:00Z",
+      "exitedAt": "2026-12-09T16:30:00Z",
+      "exitReason": "manual",
+      "resultUsd": -34,
+      "resultR": null,
+      "ruleBreaks": [
+        "No stop set",
+        "Entered outside the entry window"
+      ],
+      "paper": true,
+      "reviewedAt": null
+    },
+    {
+      "id": "t4",
+      "planId": "p4",
+      "symbol": "SPY",
+      "setup": "20-day breakout",
+      "date": "2026-12-10",
+      "enteredAt": "2026-12-10T15:00:00Z",
+      "exitedAt": "2026-12-10T21:05:00Z",
+      "exitReason": "flat-by",
+      "resultUsd": 13.5,
+      "resultR": 0.45,
+      "ruleBreaks": [
+        "Held past the flat-by time"
+      ],
+      "paper": true,
+      "reviewedAt": "2026-12-11T02:00:00Z"
+    },
+    {
+      "id": "t8",
+      "planId": "p8",
+      "symbol": "IWM",
+      "setup": "opening-range breakout",
+      "date": "2026-12-10",
+      "enteredAt": "2026-12-10T15:20:00Z",
+      "exitedAt": "2026-12-10T15:40:00Z",
+      "exitReason": "stop",
+      "resultUsd": -30,
+      "resultR": -1,
+      "ruleBreaks": [
+        "Trade 4 of the day, over the limit of 3"
+      ],
+      "paper": true,
+      "reviewedAt": null
+    },
+    {
+      "id": "t5",
+      "planId": "p5",
+      "symbol": "QQQ",
+      "setup": "opening-range breakout",
+      "date": "2026-12-11",
+      "enteredAt": "2026-12-11T14:50:00Z",
+      "exitedAt": "2026-12-11T16:00:00Z",
+      "exitReason": "target",
+      "resultUsd": 60,
+      "resultR": 2,
+      "ruleBreaks": [],
+      "paper": false,
+      "reviewedAt": null
+    },
+    {
+      "id": "t6",
+      "planId": null,
+      "symbol": "XLE",
+      "setup": "reclaimed 20-day average",
+      "date": "2026-12-04",
+      "enteredAt": "2026-12-04T15:00:00Z",
+      "exitedAt": "2026-12-04T17:00:00Z",
+      "exitReason": "target",
+      "resultUsd": 40,
+      "resultR": 2,
+      "ruleBreaks": [],
+      "paper": true,
+      "reviewedAt": "2026-12-05T03:00:00Z"
+    },
+    {
+      "id": "t7",
+      "planId": null,
+      "symbol": "SOFI",
+      "setup": "20-day breakout",
+      "date": "2026-12-11",
+      "enteredAt": "2026-12-11T15:00:00Z",
+      "exitedAt": null,
+      "exitReason": null,
+      "resultUsd": null,
+      "resultR": null,
+      "ruleBreaks": [],
+      "paper": true,
+      "reviewedAt": null
+    }
+  ],
+  "expected": {
+    "weekStart": "2026-12-07",
+    "weekEnd": "2026-12-11",
+    "modes": [
+      {
+        "mode": "paper",
+        "trades": 5,
+        "measured": 4,
+        "wins": 2,
+        "losses": 3,
+        "winRate": 0.4,
+        "avgR": 0.06,
+        "totalR": 0.25,
+        "totalUsd": -16.5,
+        "best": {
+          "symbol": "AMD",
+          "date": "2026-12-07",
+          "r": 2
+        },
+        "worst": {
+          "symbol": "NVDA",
+          "date": "2026-12-08",
+          "r": -1.2
+        },
+        "bySetup": [
+          {
+            "setup": "20-day breakout",
+            "trades": 1,
+            "avgR": 0.45,
+            "totalR": 0.45
+          },
+          {
+            "setup": "opening-range breakout",
+            "trades": 3,
+            "avgR": -0.07,
+            "totalR": -0.2
+          },
+          {
+            "setup": "unplanned",
+            "trades": 1,
+            "avgR": null,
+            "totalR": 0
+          }
+        ]
+      },
+      {
+        "mode": "live",
+        "trades": 1,
+        "measured": 1,
+        "wins": 1,
+        "losses": 0,
+        "winRate": 1,
+        "avgR": 2,
+        "totalR": 2,
+        "totalUsd": 60,
+        "best": {
+          "symbol": "QQQ",
+          "date": "2026-12-11",
+          "r": 2
+        },
+        "worst": {
+          "symbol": "QQQ",
+          "date": "2026-12-11",
+          "r": 2
+        },
+        "bySetup": [
+          {
+            "setup": "opening-range breakout",
+            "trades": 1,
+            "avgR": 2,
+            "totalR": 2
+          }
+        ]
+      }
+    ],
+    "ruleBreaks": [
+      {
+        "kind": "no-stop",
+        "label": "No stop set",
+        "count": 1
+      },
+      {
+        "kind": "entry-window",
+        "label": "Entered outside the entry window",
+        "count": 1
+      },
+      {
+        "kind": "trades-per-day",
+        "label": "Over the trades-per-day limit",
+        "count": 1
+      },
+      {
+        "kind": "below-stop",
+        "label": "Exit below the stop",
+        "count": 1
+      },
+      {
+        "kind": "past-flat-by",
+        "label": "Held past the flat-by time",
+        "count": 1
+      }
+    ],
+    "tradesWithBreaks": 4,
+    "replay": {
+      "trades": 4,
+      "expectedTarget": 1.53,
+      "actualTarget": 2,
+      "expectedStop": 1.43,
+      "actualStop": 1,
+      "expectedNeither": 1.04,
+      "actualNeither": 1,
+      "predictedAvgR": 0.09,
+      "actualAvgR": 0.81,
+      "brier": 0.2022
+    },
+    "reviewed": {
+      "thisWeek": 2,
+      "unreviewed": 4
+    },
+    "gate": {
+      "closed": 5,
+      "reviewed": 3,
+      "avgR": 0.45,
+      "firstExit": "2026-12-04T17:00:00Z",
+      "monthOk": false,
+      "passed": false
+    }
+  }
+}

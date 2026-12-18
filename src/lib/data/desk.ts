@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { AlertRule, OrderTicket, PlanRow } from "../types";
+import type { ReplayOdds } from "../weekly";
 import { supabaseServer } from "../supabase/server";
 import { supabaseAdmin } from "../supabase/admin";
 import { store } from "./demo";
@@ -175,6 +176,37 @@ export async function setPlanStatus(id: string, status: string): Promise<void> {
   }
   const db = await supabaseServer();
   await db.from("plans").update({ status }).eq("id", id);
+}
+
+/** The replay odds saved with each plan, by plan id; plans without a successful replay are left out. */
+export async function planReplays(ids: string[]): Promise<Record<string, ReplayOdds & { demo?: boolean }>> {
+  const out: Record<string, ReplayOdds & { demo?: boolean }> = {};
+  const keep = (id: string, r: PlanRow["replay"]) => {
+    if (r && r.ok) out[id] = { pTarget: r.pTarget, pStop: r.pStop, pNeither: r.pNeither, avgR: r.avgR, demo: r.demoData };
+  };
+  if (isDemo()) {
+    for (const p of store.plans) if (ids.includes(p.id)) keep(p.id, p.replay);
+    for (const id of ids) if (!out[id] && id.startsWith("demo-plan-")) out[id] = demoOdds(id);
+    return out;
+  }
+  if (ids.length === 0) return out;
+  const db = await supabaseServer();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await db.from("plans").select("id, replay").in("id", ids.slice(i, i + 200));
+    if (error) throw new Error(error.message);
+    for (const r of data ?? []) keep(String(r.id), r.replay as PlanRow["replay"]);
+  }
+  return out;
+}
+
+/** Made-up replay odds for the demo's sample plans, steady per plan. */
+function demoOdds(id: string): ReplayOdds & { demo: boolean } {
+  let h = 7;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const pTarget = 0.2 + (h % 25) / 100;
+  const pStop = 0.25 + ((h >> 5) % 25) / 100;
+  const pNeither = Math.round((1 - pTarget - pStop) * 100) / 100;
+  return { pTarget, pStop, pNeither, avgR: Math.round((pTarget * 2 - pStop) * 100) / 100, demo: true };
 }
 
 export async function listPlans(date: string): Promise<PlanRow[]> {

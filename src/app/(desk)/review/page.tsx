@@ -2,7 +2,11 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { getDesk } from "@/lib/data";
-import { deskGate, equityCurve, liveGate, maxDrawdown, ruleBreaks, statsBySetup, summarize } from "@/lib/review";
+import { deskGate, equityCurve, maxDrawdown, ruleBreaks, statsBySetup, summarize } from "@/lib/review";
+import { breakTracking, lastWeeks, liveGate, replayVsReal, shiftWeek, weekStartOf, weeklyReport, GATE_REVIEWED } from "@/lib/weekly";
+import { planReplays } from "@/lib/data/desk";
+import { BreakTrackingView, ReplayCheckView, WeekPicker, WeeklyReportView } from "@/components/review-sections";
+import Link from "next/link";
 import { pct, rMultiple, tone, usd } from "@/lib/format";
 import { Empty, LoadingBlock, PageHeader, Panel, Stat } from "@/components/ui";
 import { RChart } from "@/components/r-chart";
@@ -14,33 +18,78 @@ import { zonedParts } from "@/lib/market-clock";
 
 export const metadata: Metadata = { title: "Review" };
 
-export default function ReviewPage() {
+export default function ReviewPage({ searchParams }: PageProps<"/review">) {
   return (
     <>
       <PageHeader title="Review" />
       <Suspense fallback={<LoadingBlock />}>
-        <Review />
+        <Review searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function Review() {
+const WEEK = /^\d{4}-\d{2}-\d{2}$/;
+
+async function Review({ searchParams }: { searchParams: PageProps<"/review">["searchParams"] }) {
   await connection();
   const now = new Date();
-  const [desk, runs] = await Promise.all([getDesk(now), listScanRuns(now, tradingDaysBack(zonedParts(now).date, 6))]);
-  const all = summarize("All setups", desk.trades);
-  const rows = statsBySetup(desk.trades);
-  const curve = equityCurve(desk.trades);
+  const sp = await searchParams;
+  const today = zonedParts(now).date;
+  const [desk, runs] = await Promise.all([getDesk(now), listScanRuns(now, tradingDaysBack(today, 6))]);
+  const hasLive = desk.trades.some((t) => !t.paper);
+  const mode = hasLive && sp.mode === "live" ? "live" : "paper";
+  // Stats never mix paper and live money.
+  const trades = desk.trades.filter((t) => t.paper === (mode === "paper"));
+  const replays = await planReplays([...new Set(desk.trades.map((t) => t.planId).filter((x): x is string => !!x))]);
+  const demoOdds = Object.values(replays).some((r) => r.demo);
+
+  const thisWeek = weekStartOf(today);
+  const asked = typeof sp.week === "string" && WEEK.test(sp.week) ? weekStartOf(sp.week) : thisWeek;
+  const week = asked > thisWeek ? thisWeek : asked;
+  const report = weeklyReport(desk.trades, replays, week, now);
+  const weeks = lastWeeks(today, 8);
+
+  const all = summarize("All setups", trades);
+  const rows = statsBySetup(trades);
+  const curve = equityCurve(trades);
   const dd = maxDrawdown(curve);
-  const breaks = ruleBreaks(desk.trades);
-  const gate = liveGate(desk.trades);
+  const breaks = ruleBreaks(trades);
+  const tracked = breakTracking(trades, weeks);
+  const check = replayVsReal(trades, replays);
+  const gate = liveGate(desk.trades, now);
   const desk2 = deskGate(desk.trades);
   const unmeasured = all.trades - all.measured;
+  const query = mode === "live" ? "mode=live" : "";
 
   return (
     <div className="grid gap-4">
-      <Panel>
+      {hasLive && (
+        <nav aria-label="Account" className="flex gap-2 text-sm">
+          {(["paper", "live"] as const).map((m) => (
+            <Link
+              key={m}
+              href={m === "live" ? `/review?mode=live&week=${week}` : `/review?week=${week}`}
+              aria-current={mode === m ? "page" : undefined}
+              className={`rounded-md border px-3 py-1 ${mode === m ? "border-accent text-accent" : "border-line hover:bg-panel-2"}`}
+            >
+              {m === "paper" ? "Paper" : "Live"}
+            </Link>
+          ))}
+        </nav>
+      )}
+
+      <Panel title="Weekly report">
+        <div className="grid gap-4">
+          <WeekPicker week={report} prev={shiftWeek(week, -1)} next={week < thisWeek ? shiftWeek(week, 1) : null} current={week === thisWeek} query={query} />
+          <WeeklyReportView r={report} />
+          <p className="text-xs text-muted">
+            Monday to Friday, by the New York trading day of the entry. The worker emails the finished week each Saturday at 08:00 IST.
+          </p>
+        </div>
+      </Panel>
+
+      <Panel title={mode === "live" ? "Live, all time" : "Paper, all time"}>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
           <Stat label="Closed trades" value={all.trades} />
           <Stat label="Win rate" value={pct(all.winRate)} />
@@ -141,7 +190,15 @@ async function Review() {
         )}
       </Panel>
 
-      <Panel title={`Rule breaks (${breaks.length})`}>
+      <Panel title="Rule-break tracking">
+        <BreakTrackingView rows={tracked} weeks={weeks} />
+      </Panel>
+
+      <Panel title="Replay odds vs. real outcomes">
+        <ReplayCheckView c={check} demo={demoOdds} />
+      </Panel>
+
+      <Panel title={`Trades that broke a rule (${breaks.length})`}>
         {breaks.length === 0 ? (
           <Empty>No rule breaks recorded.</Empty>
         ) : (
@@ -176,14 +233,25 @@ async function Review() {
 
       <Panel title="Gate to live trading">
         <p className="text-sm">
-          <span className="num font-semibold">{gate.trades}</span> of 40 paper trades closed, average{" "}
-          <span className={tone(gate.avgR)}>{rMultiple(gate.avgR)}</span>.{" "}
+          <span className="num font-semibold">{gate.reviewed}</span> of {GATE_REVIEWED} paper trades reviewed; average{" "}
+          <span className={tone(gate.avgR)}>{rMultiple(gate.avgR)}</span> over all {gate.closed} closed paper trades with a stop;{" "}
+          {gate.monthOk ? "a month of paper results." : "under a month of paper results."}{" "}
           {gate.passed ? (
-            <span className="text-gain">Gate passed: live can be switched on in Phase 4.</span>
+            <span className="text-gain">Gate passed: the live switch in Settings is unlocked.</span>
           ) : (
-            <span className="text-muted">Live stays locked until 40+ paper trades average above 0R.</span>
+            <span className="text-muted">Live stays locked until all three hold.</span>
           )}
         </p>
+        <div
+          className="mt-3 h-1.5 max-w-md rounded-full bg-panel-2"
+          role="progressbar"
+          aria-label="Paper trades reviewed"
+          aria-valuemin={0}
+          aria-valuemax={GATE_REVIEWED}
+          aria-valuenow={Math.min(gate.reviewed, GATE_REVIEWED)}
+        >
+          <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(1, gate.reviewed / GATE_REVIEWED) * 100}%` }} />
+        </div>
       </Panel>
     </div>
   );

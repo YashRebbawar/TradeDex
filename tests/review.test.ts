@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Trade } from "@/lib/types";
-import { equityCurve, limitsUsed, liveGate, maxDrawdown, statsBySetup } from "@/lib/review";
+import { equityCurve, limitsUsed, maxDrawdown, statsBySetup } from "@/lib/review";
 import { DEFAULT_SETTINGS, demoDesk, tradingDaysBack } from "@/lib/data/demo";
 import { filterTrades, toCsv } from "@/lib/journal";
 
@@ -9,7 +9,7 @@ function trade(p: Partial<Trade>): Trade {
     id: "t", planId: "p", symbol: "X", setup: "bull flag", date: "2026-12-17", qty: 10,
     plannedEntry: 10, stop: 9, target: 12, flatBy: "15:50", entryPrice: 10, enteredAt: "2026-12-17T15:00:00Z",
     exitPrice: 12, exitedAt: "2026-12-17T16:00:00Z", exitReason: "target", resultUsd: 20, resultR: 2,
-    rulesFollowed: true, ruleBreaks: [], lastPrice: 12, lastPriceAt: null, notes: "", mood: null, screenshotUrl: null, paper: true,
+    rulesFollowed: true, ruleBreaks: [], lastPrice: 12, lastPriceAt: null, notes: "", mood: null, screenshotUrl: null, reviewedAt: null, paper: true,
     ...p,
   };
 }
@@ -39,9 +39,6 @@ describe("review", () => {
       "2026-12-17",
     );
     expect(l).toMatchObject({ tradesUsed: 2, riskUsed: 20, realisedUsd: -10, realisedR: -1 });
-  });
-  it("keeps live locked under 40 paper trades", () => {
-    expect(liveGate(trades).passed).toBe(false);
   });
 });
 

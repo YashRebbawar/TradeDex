@@ -82,7 +82,7 @@ export async function openingRangeAction(sym: string, minutes: number) {
     await currentUserId();
     const s = symbol.parse(sym);
     const m = z.number().int().min(1).max(60).parse(minutes);
-    const b = broker();
+    const b = broker("paper") ?? broker("live");
     if (!b) return { ok: false as const, message: "No broker keys on the server for market data." };
     const range = await b.openingRange(s, zonedParts(new Date()).date, m);
     if (!range) return { ok: false as const, message: "No bars yet for today's opening range." };

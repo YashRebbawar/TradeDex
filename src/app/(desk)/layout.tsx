@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { BottomNav, BottomNavFor, SideNav, SideNavFor } from "@/components/nav";
 import { isDemo } from "@/lib/data";
+import { LiveBanner } from "@/components/live-banner";
 
 export default function DeskLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -10,6 +11,9 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
         <SideNav />
       </Suspense>
       <div className="flex min-w-0 flex-1 flex-col">
+        <Suspense fallback={null}>
+          <LiveBanner />
+        </Suspense>
         {isDemo() && (
           <div role="note" className="border-b border-warn/30 bg-warn/10 px-4 py-2 text-xs text-warn">
             Demo mode: sample trades, not a real account. Add Supabase settings to use your own data (see README).

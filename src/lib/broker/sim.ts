@@ -64,6 +64,7 @@ export class SimulatedBroker implements Broker {
         notes: "Simulated fill in demo mode.",
         mood: null,
         screenshotUrl: null,
+        reviewedAt: null,
         paper: true,
       });
     }

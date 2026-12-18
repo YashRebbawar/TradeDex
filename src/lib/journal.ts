@@ -8,6 +8,8 @@ export type JournalFilter = {
   outcome?: "win" | "loss" | "open" | "";
   from?: string;
   to?: string;
+  /** Closed trades you have (yes) or have not (no) reviewed. */
+  reviewed?: "yes" | "no" | "";
 };
 
 export function readFilter(sp: Record<string, string | string[] | undefined>): JournalFilter {
@@ -16,12 +18,14 @@ export function readFilter(sp: Record<string, string | string[] | undefined>): J
     return (Array.isArray(v) ? v[0] : v)?.trim() || undefined;
   };
   const outcome = one("outcome");
+  const reviewed = one("reviewed");
   return {
     setup: one("setup"),
     symbol: one("symbol")?.toUpperCase(),
     outcome: outcome === "win" || outcome === "loss" || outcome === "open" ? outcome : "",
     from: one("from"),
     to: one("to"),
+    reviewed: reviewed === "yes" || reviewed === "no" ? reviewed : "",
   };
 }
 
@@ -34,6 +38,8 @@ export function filterTrades(trades: Trade[], f: JournalFilter): Trade[] {
     if (f.outcome === "open" && isClosed(t)) return false;
     if (f.outcome === "win" && !(isClosed(t) && (t.resultUsd ?? 0) > 0)) return false;
     if (f.outcome === "loss" && !(isClosed(t) && (t.resultUsd ?? 0) <= 0)) return false;
+    if (f.reviewed === "yes" && t.reviewedAt === null) return false;
+    if (f.reviewed === "no" && !(isClosed(t) && t.reviewedAt === null)) return false;
     return true;
   });
 }
@@ -69,6 +75,7 @@ const CSV_COLUMNS: [string, (t: Trade) => unknown][] = [
   ["mood", (t) => t.mood],
   ["notes", (t) => t.notes],
   ["paper", (t) => t.paper],
+  ["reviewed_at", (t) => t.reviewedAt],
 ];
 
 function cell(v: unknown): string {

@@ -54,6 +54,8 @@ export type DayState = {
   /** Symbols with an open position or a working entry ticket. */
   busySymbols: string[];
   buyingPower: number | null;
+  /** Whether live orders may go out: the live gate passed and live keys are on the server. Paper ignores it. */
+  live?: { ready: boolean; why: string };
 };
 
 const toMin = (hhmm: string) => {
@@ -68,6 +70,19 @@ function verdict(checks: Check[]): Verdict {
   return { verdict: reasons.length ? "BLOCK" : "PASS", checks, reasons };
 }
 
+/** The ticket's account must be the desk's current one, and live needs the gate and live keys. */
+function accountCheck(t: EntryTicket, s: Settings, day: DayState): Check {
+  const name = (paper: boolean) => (paper ? "paper" : "live");
+  if (t.paper !== s.paper) {
+    return { rule: "Account", ok: false, detail: `Ticket is for the ${name(t.paper)} account; the desk is now ${name(s.paper)}. Make a new one.` };
+  }
+  if (t.paper) return { rule: "Account", ok: true, detail: "Paper account" };
+  const live = day.live ?? { ready: false, why: "the live gate has not passed" };
+  return live.ready
+    ? { rule: "Account", ok: true, detail: "LIVE account: real money" }
+    : { rule: "Account", ok: false, detail: `Live trading is locked: ${live.why}` };
+}
+
 export function checkEntry(t: EntryTicket, s: Settings, day: DayState, now: Date): Verdict {
   const ny = zonedParts(now);
   const rps = t.limitPrice - t.stop;
@@ -79,7 +94,7 @@ export function checkEntry(t: EntryTicket, s: Settings, day: DayState, now: Date
   const flatBy = Math.min(toMin(s.flatBy), close);
 
   return verdict([
-    { rule: "Paper", ok: t.paper && s.paper, detail: t.paper && s.paper ? "Paper account" : "Live trading is locked" },
+    accountCheck(t, s, day),
     {
       rule: "Ticket is for today",
       ok: t.date === ny.date,

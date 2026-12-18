@@ -96,6 +96,7 @@ function buildTrades(now: Date): Trade[] {
         notes: "",
         mood: null,
         screenshotUrl: null,
+        reviewedAt: back >= 8 ? new Date(exitedAt.getTime() + 18 * 3600_000).toISOString() : null,
         paper: true,
       };
     },
@@ -130,6 +131,7 @@ function buildTrades(now: Date): Trade[] {
     notes: "Opening-range breakout over 25.73 on volume. Bracket order: stop 25.57, target 26.11.",
     mood: "calm",
     screenshotUrl: null,
+    reviewedAt: null,
     paper: true,
   });
   return trades.sort((a, b) => b.enteredAt.localeCompare(a.enteredAt));
