@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { Empty, LoadingBlock, Meter, PageHeader, Panel } from "@/components/ui";
 import { LiveRefresh } from "@/components/live-refresh";
 import { GoldCapForm } from "@/components/gold-cap";
-import { GOLD_FREE_DAILY, getGold, type GoldSignal, type GoldState } from "@/lib/data/gold";
+import { GOLD_FREE_DAILY, GOLD_LADDER, getGold, type GoldSignal, type GoldState } from "@/lib/data/gold";
 import { IST } from "@/lib/market-clock";
 
 export const metadata: Metadata = { title: "Gold signals" };
@@ -23,9 +23,15 @@ const OUTCOME: Record<GoldSignal["outcome"], { label: string; tone: string }> = 
   open: { label: "Open", tone: "text-accent" },
   tp1: { label: "First target", tone: "text-gain" },
   tp2: { label: "Second target", tone: "text-gain" },
+  tp3: { label: "Third target", tone: "text-gain" },
   stop: { label: "Stopped", tone: "text-loss" },
   expired: { label: "Expired", tone: "text-muted" },
 };
+
+/** Result in R; signals settled before the ladder have none stored, so use the old 1R/2R rule. */
+const rOf = (s: GoldSignal): number | null =>
+  s.resultR ?? ({ open: null, tp1: 1, tp2: 2, tp3: null, stop: -1, expired: 0 } as const)[s.outcome];
+const fmtR = (r: number) => `${r > 0 ? "+" : ""}${Number(r.toFixed(2))}R`;
 
 const p2 = (n: number | null | undefined) => (n === null || n === undefined ? "–" : n.toFixed(2));
 const istTime = (iso: string | null) =>
@@ -161,11 +167,21 @@ function Ladder({ price, support, resistance }: { price: number | null; support:
 
 function SignalCard({ s }: { s: GoldSignal }) {
   const buy = s.side === "buy";
+  const ladder = s.tp3 !== null;
+  const pts = (r: number) => (r * s.risk).toFixed(1);
   const levels = [
     { label: "Entry", value: s.entry, note: "the close of the signal candle" },
     { label: "Stop", value: s.stop, note: `${s.risk.toFixed(1)} points, about ${(s.risk + COST).toFixed(1)} with costs` },
-    { label: "First target", value: s.tp1, note: `1R, nets about ${Math.max(s.risk - COST, 0).toFixed(1)}` },
-    { label: "Second target", value: s.tp2, note: `2R, nets about ${(2 * s.risk - COST).toFixed(1)}` },
+    ...(ladder
+      ? [
+          { label: "First target", value: s.tp1, note: `+${pts(1.5)}: close 40%, stop to entry` },
+          { label: "Second target", value: s.tp2, note: `+${pts(2.5)}: close 30%, stop to the first target` },
+          { label: "Third target", value: s.tp3, note: `+${pts(4)}: close the last 30%` },
+        ]
+      : [
+          { label: "First target", value: s.tp1, note: `1R, nets about ${Math.max(s.risk - COST, 0).toFixed(1)}` },
+          { label: "Second target", value: s.tp2, note: `2R, nets about ${(2 * s.risk - COST).toFixed(1)}` },
+        ]),
   ];
   return (
     <section className={`glass spotlight rounded-2xl p-5 ring-1 ${buy ? "ring-gain/40" : "ring-loss/40"}`} aria-label="Open signal">
@@ -177,7 +193,7 @@ function SignalCard({ s }: { s: GoldSignal }) {
           {s.confidence} confidence, candle of {istTime(s.candleAt)} IST
         </p>
       </div>
-      <dl className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <dl className={`mt-4 grid grid-cols-2 gap-3 ${ladder ? "md:grid-cols-5" : "md:grid-cols-4"}`}>
         {levels.map((l) => (
           <div key={l.label} className="rounded-xl bg-panel-2/60 px-3 py-2.5">
             <dt className="text-xs text-muted">{l.label}</dt>
@@ -196,7 +212,9 @@ function SignalCard({ s }: { s: GoldSignal }) {
         ))}
       </ul>
       <p className="mt-3 text-xs text-muted">
-        Skill rules once in: move the stop to entry at +2.5 to +3 points; stop for the session after two losses in a row.
+        {ladder
+          ? `Hit every target and the trade makes ${(GOLD_LADDER.reduce((a, l) => a + l.share * l.r, 0)).toFixed(2)}R before costs; a stop after the first target still keeps 0.6R. Anything left after 4 hours closes at the market. Stop for the session after two losses in a row.`
+          : "Skill rules once in: move the stop to entry at +2.5 to +3 points; stop for the session after two losses in a row."}
       </p>
     </section>
   );
@@ -249,13 +267,13 @@ function Credits({ state, now }: { state: GoldState | null; now: Date }) {
 }
 
 function History({ signals }: { signals: GoldSignal[] }) {
-  const settled = signals.filter((s) => s.outcome !== "open" && s.outcome !== "expired");
-  const wins = settled.filter((s) => s.outcome === "tp1" || s.outcome === "tp2").length;
-  const net = settled.reduce((a, s) => a + (s.outcome === "tp2" ? 2 * s.risk : s.outcome === "tp1" ? s.risk : -s.risk) - COST, 0);
+  const settled = signals.filter((s) => s.outcome !== "open" && rOf(s) !== null);
+  const wins = settled.filter((s) => (rOf(s) ?? 0) > 0).length;
+  const net = settled.reduce((a, s) => a + (rOf(s) ?? 0) * s.risk - COST, 0);
   return (
     <Panel
       title="Signal history"
-      aside={settled.length ? <span className="text-xs text-muted">{wins} of {settled.length} reached a target; about <span className={`num ${net >= 0 ? "text-gain" : "text-loss"}`}>{net >= 0 ? "+" : ""}{net.toFixed(1)}</span> points after costs</span> : null}
+      aside={settled.length ? <span className="text-xs text-muted">{wins} of {settled.length} closed ahead; about <span className={`num ${net >= 0 ? "text-gain" : "text-loss"}`}>{net >= 0 ? "+" : ""}{net.toFixed(1)}</span> points after costs</span> : null}
     >
       {signals.length === 0 ? (
         <Empty>No signals yet. Most 5-minute closes end in no trade; when one matches, it appears here and on your phone if push is on in Alerts.</Empty>
@@ -282,9 +300,12 @@ function History({ signals }: { signals: GoldSignal[] }) {
                   </td>
                   <td className="num px-2 py-2 text-right">{p2(s.entry)}</td>
                   <td className="num px-2 py-2 text-right">{p2(s.stop)}</td>
-                  <td className="num px-2 py-2 text-right">{p2(s.tp1)} / {p2(s.tp2)}</td>
+                  <td className="num px-2 py-2 text-right">{p2(s.tp1)} / {p2(s.tp2)}{s.tp3 !== null ? ` / ${p2(s.tp3)}` : ""}</td>
                   <td className="px-2 py-2">{s.confidence}</td>
-                  <td className={`px-2 py-2 ${OUTCOME[s.outcome].tone}`}>{OUTCOME[s.outcome].label}</td>
+                  <td className={`px-2 py-2 ${OUTCOME[s.outcome].tone}`}>
+                    {OUTCOME[s.outcome].label}
+                    {s.outcome !== "open" && rOf(s) !== null ? <span className="num text-muted">, {fmtR(rOf(s)!)}</span> : null}
+                  </td>
                 </tr>
               ))}
             </tbody>

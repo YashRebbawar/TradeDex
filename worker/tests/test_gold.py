@@ -98,8 +98,9 @@ def test_support_bounce_signal_with_trend():
     s = r.signal
     assert s["side"] == "buy" and s["setup"] == "Support bounce"
     assert s["stop"] < 3650.4 < s["entry"]
-    assert s["tp1"] - s["entry"] == pytest.approx(s["risk"])
-    assert s["tp2"] - s["entry"] == pytest.approx(2 * s["risk"])
+    assert s["tp1"] - s["entry"] == pytest.approx(1.5 * s["risk"], abs=0.01)
+    assert s["tp2"] - s["entry"] == pytest.approx(2.5 * s["risk"], abs=0.01)
+    assert s["tp3"] - s["entry"] == pytest.approx(4.0 * s["risk"], abs=0.01)
     assert 5.0 <= s["risk"] <= 8.0
 
 
@@ -123,13 +124,50 @@ def test_hard_gates():
     assert gold.read(at("2026-12-19 12:00"), c5, c15).state == "closed"
 
 
+def test_spread_gate():
+    assert gold.spread_window(at("2026-12-20 23:30")) == "first hour after the Sunday open"
+    assert gold.spread_window(at("2026-12-18 21:50")) == "last 15 minutes before the Friday close"
+    assert gold.spread_window(at("2026-12-16 23:05")) == "first 15 minutes after the daily reopen"
+    assert gold.spread_window(at("2026-12-16 23:20")) is None
+    assert gold.spread_window(at("2026-12-16 15:00")) is None
+    now = at("2026-12-16 15:00:30")
+    c5, c15 = uptrend_with_bounce(now)
+    last = c5[-1]
+    c5[-1] = Candle(last.at, last.o, last.h + 12, last.l, last.c)  # a 17-point candle with ATR near 3
+    r = gold.read(now, c5, c15)
+    assert r.state == "no-trade" and "Spread not likely wide" in r.reason
+    c5, c15 = uptrend_with_bounce(at("2026-12-16 23:05:30"))
+    assert "daily reopen" in gold.read(at("2026-12-16 23:05:30"), c5, c15).reason
+
+
+def test_ladder_r():
+    assert gold.ladder_r(0, -1) == -1.0
+    assert gold.ladder_r(1, 0) == pytest.approx(0.6)  # 40% at 1.5R, rest out at entry
+    assert gold.ladder_r(2, 1.5) == pytest.approx(0.6 + 0.75 + 0.45)  # rest stopped at the first target
+    assert gold.ladder_r(3, 0) == pytest.approx(0.6 + 0.75 + 1.2)
+
+
 def test_outcome():
     t0 = at("2026-12-16 15:00")
-    sig = {"candle_at": t0, "side": "buy", "entry": 100.0, "stop": 95.0, "tp1": 105.0, "tp2": 110.0}
+    sig = {"candle_at": t0, "side": "buy", "entry": 100.0, "stop": 95.0, "tp1": 107.5, "tp2": 112.5, "tp3": 120.0}
+    c = lambda m, h, l, cl=100: Candle(t0 + timedelta(minutes=m), 100, h, l, cl)  # noqa: E731
+    T = lambda m: t0 + timedelta(minutes=m)  # noqa: E731
+    assert gold.outcome(sig, [c(5, 101, 94)], T(10)) == ("stop", T(5), -1.0)
+    assert gold.outcome(sig, [c(5, 108, 99), c(10, 104, 99.5)], T(15)) == ("tp1", T(10), pytest.approx(0.6))
+    assert gold.outcome(sig, [c(5, 113, 101), c(10, 110, 107)], T(15)) == ("tp2", T(10), pytest.approx(1.8))
+    assert gold.outcome(sig, [c(5, 113, 101), c(10, 121, 110)], T(15)) == ("tp3", T(10), pytest.approx(2.55))
+    assert gold.outcome(sig, [c(5, 108, 96)], T(10)) is None  # past the first target, stop now at entry
+    assert gold.outcome(sig, [c(5, 108, 94)], T(10))[0] == "stop"  # target and stop in one candle: the stop
+    res = gold.outcome(sig, [c(5, 102, 99, 102)], T(5 * 60))
+    assert res[0] == "expired" and res[2] == pytest.approx(0.4)  # closed at 102: +2 points of a 5-point risk
+    short = {**sig, "side": "sell", "stop": 105.0, "tp1": 92.5, "tp2": 87.5, "tp3": 80.0}
+    assert gold.outcome(short, [c(5, 101, 92)], T(10)) is None
+    assert gold.outcome(short, [c(5, 101, 92), c(10, 100.5, 95)], T(15)) == ("tp1", T(10), pytest.approx(0.6))
+
+
+def test_outcome_before_the_ladder():
+    t0 = at("2026-12-16 15:00")
+    sig = {"candle_at": t0, "side": "buy", "entry": 100.0, "stop": 95.0, "tp1": 105.0, "tp2": 110.0, "tp3": None}
     c = lambda m, h, l: Candle(t0 + timedelta(minutes=m), 100, h, l, 100)  # noqa: E731
-    assert gold.outcome(sig, [c(5, 101, 94)], t0 + timedelta(minutes=10)) == ("stop", t0 + timedelta(minutes=5))
-    assert gold.outcome(sig, [c(5, 106, 99), c(10, 111, 101)], t0 + timedelta(minutes=15)) == ("tp2", t0 + timedelta(minutes=10))
-    assert gold.outcome(sig, [c(5, 106, 99), c(10, 104, 99.5)], t0 + timedelta(minutes=15)) == ("tp1", t0 + timedelta(minutes=5))
-    assert gold.outcome(sig, [c(5, 106, 96)], t0 + timedelta(minutes=10)) is None  # still open after the first target
-    assert gold.outcome(sig, [c(5, 101, 99)], t0 + timedelta(hours=3))[0] == "expired"
-    assert gold.outcome(sig, [c(5, 106, 94)], t0 + timedelta(minutes=10))[0] == "stop"  # both in one candle
+    assert gold.outcome(sig, [c(5, 101, 94)], t0 + timedelta(minutes=10)) == ("stop", t0 + timedelta(minutes=5), -1.0)
+    assert gold.outcome(sig, [c(5, 106, 99), c(10, 111, 101)], t0 + timedelta(minutes=15))[:2] == ("tp2", t0 + timedelta(minutes=10))

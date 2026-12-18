@@ -259,7 +259,8 @@ def run_gold(db: DeskDB, job: GoldJob, notifier: Notifier, now: datetime) -> str
     db.commit()
     if new_id:
         sig = reading.signal
-        text = (f"{sig['side'].upper()} gold {sig['entry']:.2f}, stop {sig['stop']:.2f}, targets {sig['tp1']:.2f} / {sig['tp2']:.2f} "
+        text = (f"{sig['side'].upper()} gold {sig['entry']:.2f}, stop {sig['stop']:.2f}, "
+                f"targets {sig['tp1']:.2f} / {sig['tp2']:.2f} / {sig['tp3']:.2f} (40/30/30%) "
                 f"({sig['setup']}, {sig['confidence']} confidence). Not advice: check the calendar.")
         _, gone = notifier.push(db.push_subscriptions(), "Gold signal", text, tag=f"gold-{new_id}", url="/gold")
         db.drop_push(gone)

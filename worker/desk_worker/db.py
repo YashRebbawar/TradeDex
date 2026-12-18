@@ -444,21 +444,21 @@ class DeskDB:
     def save_gold_signal(self, s: dict) -> str | None:
         """Each setup once per candle. Returns the new id, or None when it was already saved."""
         row = self.conn.execute(
-            """insert into gold_signals (user_id, candle_at, side, setup, entry, stop, tp1, tp2, risk, confidence, checklist, reasoning)
-               values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """insert into gold_signals (user_id, candle_at, side, setup, entry, stop, tp1, tp2, tp3, risk, confidence, checklist, reasoning)
+               values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                on conflict (user_id, candle_at, setup, side) do nothing returning id""",
-            (self.user_id, s["candle_at"], s["side"], s["setup"], s["entry"], s["stop"], s["tp1"], s["tp2"], s["risk"],
+            (self.user_id, s["candle_at"], s["side"], s["setup"], s["entry"], s["stop"], s["tp1"], s["tp2"], s.get("tp3"), s["risk"],
              s["confidence"], Jsonb(s["checklist"]), s["reasoning"]),
         ).fetchone()
         return str(row["id"]) if row else None
 
     def open_gold_signals(self) -> list[dict]:
         rows = self.conn.execute(
-            "select id, candle_at, side, entry, stop, tp1, tp2 from gold_signals where user_id = %s and outcome = 'open'",
+            "select id, candle_at, side, entry, stop, tp1, tp2, tp3 from gold_signals where user_id = %s and outcome = 'open'",
             (self.user_id,),
         ).fetchall()
-        return [{**r, **{k: float(r[k]) for k in ("entry", "stop", "tp1", "tp2")}} for r in rows]
+        return [{**r, **{k: (None if r[k] is None else float(r[k])) for k in ("entry", "stop", "tp1", "tp2", "tp3")}} for r in rows]
 
-    def set_gold_outcome(self, sid, result: str, at: datetime) -> None:
-        self.conn.execute("update gold_signals set outcome = %s, outcome_at = %s where id = %s and user_id = %s",
-                          (result, at, sid, self.user_id))
+    def set_gold_outcome(self, sid, result: str, at: datetime, r: float) -> None:
+        self.conn.execute("update gold_signals set outcome = %s, outcome_at = %s, result_r = %s where id = %s and user_id = %s",
+                          (result, at, r, sid, self.user_id))

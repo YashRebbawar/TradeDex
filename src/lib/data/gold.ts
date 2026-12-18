@@ -38,13 +38,24 @@ export type GoldSignal = {
   stop: number;
   tp1: number;
   tp2: number;
+  /** Third target of the exit ladder; null on signals from before the ladder (1R and 2R targets). */
+  tp3: number | null;
   risk: number;
   confidence: "High" | "Medium" | "Low";
   checklist: GoldCheck[];
   reasoning: string;
-  outcome: "open" | "tp1" | "tp2" | "stop" | "expired";
+  outcome: "open" | "tp1" | "tp2" | "tp3" | "stop" | "expired";
   outcomeAt: string | null;
+  /** Result in R for the whole position, ladder included, before costs. */
+  resultR: number | null;
 };
+
+/** Exit ladder: share of the position and its target in R. Matches LADDER in the worker. */
+export const GOLD_LADDER = [
+  { share: 0.4, r: 1.5 },
+  { share: 0.3, r: 2.5 },
+  { share: 0.3, r: 4 },
+] as const;
 
 export const GOLD_FREE_DAILY = 800;
 export const GOLD_DEFAULT_CAP = 500;
@@ -86,12 +97,14 @@ function signalFromRow(r: Row): GoldSignal {
     stop: Number(r.stop),
     tp1: Number(r.tp1),
     tp2: Number(r.tp2),
+    tp3: num(r.tp3),
     risk: Number(r.risk),
     confidence: r.confidence as GoldSignal["confidence"],
     checklist: (r.checklist as GoldCheck[]) ?? [],
     reasoning: String(r.reasoning ?? ""),
     outcome: r.outcome as GoldSignal["outcome"],
     outcomeAt: (r.outcome_at as string) ?? null,
+    resultR: num(r.result_r),
   };
 }
 
@@ -102,8 +115,10 @@ function demoGold(now: Date): { state: GoldState; signals: GoldSignal[] } {
   const sig = (i: number, side: "buy" | "sell", setup: string, entry: number, risk: number, outcome: GoldSignal["outcome"], confidence: GoldSignal["confidence"] = "Medium"): GoldSignal => {
     const s = side === "buy" ? 1 : -1;
     return {
-      id: `demo-gold-${i}`, candleAt: t(40 + i * 95), side, setup, entry, stop: entry - s * risk, tp1: entry + s * risk, tp2: entry + s * 2 * risk, risk,
+      id: `demo-gold-${i}`, candleAt: t(40 + i * 95), side, setup, entry, stop: entry - s * risk,
+      tp1: entry + s * 1.5 * risk, tp2: entry + s * 2.5 * risk, tp3: entry + s * 4 * risk, risk,
       confidence, outcome, outcomeAt: outcome === "open" ? null : t(20 + i * 95),
+      resultR: { open: null, tp1: 0.6, tp2: 1.8, tp3: 2.55, stop: -1, expired: 0 }[outcome],
       checklist: [
         { check: "Price at a clear level", ok: true }, { check: "5-minute ATR at most 8", ok: true }, { check: "Candle confirms", ok: true },
         { check: "15-minute trend agrees", ok: true }, { check: "Stop behind structure", ok: true }, { check: "Momentum not stretched against it", ok: confidence === "High" },
@@ -123,6 +138,7 @@ function demoGold(now: Date): { state: GoldState; signals: GoldSignal[] } {
         { name: "Outside rollover (21:00-22:00 UTC)", hard: true, ok: true, detail: "stop hunts are common in the rollover hour" },
         { name: "Outside the 08:30 New York data release", hard: true, ok: true, detail: "CPI, payrolls, PCE and PPI land at 08:30 ET; check the calendar for FOMC days" },
         { name: "Fresh candles", hard: true, ok: true, detail: "last 5-minute close just now" },
+        { name: "Spread not likely wide", hard: true, ok: true, detail: "estimated from the time of day and the last candle: the free data has no bid and ask" },
         { name: "Liquid session", hard: false, ok: true, detail: "London session" },
       ],
       creditsDay: now.toISOString().slice(0, 10), creditsUsed: 142, creditsCap: demoCap, exhaustedUntil: null, pace: 1, lastError: null,

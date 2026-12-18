@@ -36,7 +36,11 @@ ATR15_MAX = 20.0
 SPREAD = 3.0  # spread plus slippage the skill tells you to expect
 NEAR_LEVEL = 2.0
 SWEEP_MIN, SWEEP_MAX = 3.0, 10.0
-SIGNAL_LIFE = timedelta(hours=2)
+SIGNAL_LIFE = timedelta(hours=4)  # long enough for the third target (4R)
+# Exit ladder (from the metals desk skill): share of the position closed at each target, and its distance in R.
+LADDER = ((0.4, 1.5), (0.3, 2.5), (0.3, 4.0))
+SPIKE = 3.0  # a 5-minute candle this many ATRs long means spreads are blown out
+
 SETTLE = timedelta(seconds=20)  # wait this long after a candle closes before asking for it
 
 ROLLOVER = (time(21, 0), time(22, 0))  # UTC, hard gate
@@ -272,10 +276,30 @@ def r2(x: float | None) -> float | None:
     return None if x is None else round(x, 2)
 
 
+def spread_window(now: datetime) -> str | None:
+    """Times when gold spreads reliably widen. Twelve Data's free plan has no bid or ask for XAU/USD, so the
+    desk cannot measure the spread; it blocks entries in these windows instead."""
+    ny = now.astimezone(NY)
+    wd, t = ny.weekday(), ny.time()
+    if wd == 6 and time(18, 0) <= t < time(19, 0):
+        return "first hour after the Sunday open"
+    if wd == 4 and time(16, 45) <= t < time(17, 0):
+        return "last 15 minutes before the Friday close"
+    if wd in (0, 1, 2, 3) and time(18, 0) <= t < time(18, 15):
+        return "first 15 minutes after the daily reopen"
+    return None
+
+
 def gates(now: datetime, a5: float | None, a15: float | None, last5: Candle | None) -> list[dict]:
     utc, ny = now.astimezone(timezone.utc), now.astimezone(NY)
     name, quality = session(now)
     stale = last5 is None or now - (last5.at + timedelta(minutes=5)) > timedelta(minutes=15)
+    window = spread_window(now)
+    rng = (last5.h - last5.l) if last5 else None
+    spike = rng is not None and a5 is not None and a5 > 0 and rng >= SPIKE * a5
+    spread_detail = (f"{window}: spreads usually widen" if window
+                     else f"last candle {rng:.1f} points, {rng / a5:.1f}x ATR: a spike widens spreads" if spike
+                     else "estimated: no wide-spread window and no spike (the free data has no bid/ask)")
     return [
         {"name": "5-minute ATR at most 8", "hard": True, "ok": a5 is not None and a5 <= ATR5_MAX,
          "detail": f"ATR {a5:.2f}" if a5 is not None else "not enough candles"},
@@ -288,6 +312,7 @@ def gates(now: datetime, a5: float | None, a15: float | None, last5: Candle | No
          "detail": "CPI, payrolls, PCE and PPI land at 08:30 ET; check the calendar for FOMC days"},
         {"name": "Fresh candles", "hard": True, "ok": not stale,
          "detail": "last 5-minute close " + (last5.at + timedelta(minutes=5)).strftime("%H:%M UTC") if last5 else "none"},
+        {"name": "Spread not likely wide", "hard": True, "ok": not (window or spike), "detail": spread_detail},
         {"name": "Liquid session", "hard": False, "ok": quality != "thin", "detail": f"{name} session"},
     ]
 
@@ -378,13 +403,15 @@ def read(now: datetime, c5: list[Candle], c15: list[Candle]) -> Reading:
         confidence = "High" if misses == 0 and not thin else "Medium" if misses <= 1 else "Low"
         rd.state = "signal"
         rd.reason = f"{s['setup']}: {s['why']}"
+        tp = [round(entry + side * r * risk, 2) for _, r in LADDER]
         rd.signal = {
             "candle_at": last.at, "side": s["side"], "setup": s["setup"], "entry": round(entry, 2),
-            "stop": round(entry - side * risk, 2), "tp1": round(entry + side * risk, 2), "tp2": round(entry + side * 2 * risk, 2),
+            "stop": round(entry - side * risk, 2), "tp1": tp[0], "tp2": tp[1], "tp3": tp[2],
             "risk": round(risk, 2), "confidence": confidence, "checklist": checks,
             "reasoning": f"{s['setup']} on the 5-minute chart: price {s['why']}. 15-minute trend {t15}. "
-                         f"Costs: about {SPREAD:.0f} points of spread and slippage, so the first target nets about "
-                         f"{max(risk - SPREAD, 0):.1f} points and the stop costs about {risk + SPREAD:.1f}. Check the economic calendar first.",
+                         f"Exits: close 40% at 1.5R and move the stop to entry, 30% at 2.5R and move the stop to the first "
+                         f"target, the last 30% at 4R. Costs: about {SPREAD:.0f} points of spread and slippage on top of the "
+                         f"{risk:.1f}-point stop. Check the economic calendar first.",
         }
         return rd
 
@@ -400,27 +427,70 @@ def read(now: datetime, c5: list[Candle], c15: list[Candle]) -> Reading:
     return rd
 
 
-def outcome(sig: dict, after: list[Candle], now: datetime) -> tuple[str, datetime] | None:
-    """Stop or first target, whichever the later candles touch first; a candle touching both counts as the stop.
-    After the first target it keeps going to see if the second is reached before the stop (at breakeven)."""
+def _hit(side: int, c: Candle, level: float, favour: bool) -> bool:
+    """Did the candle reach the level: in the trade's favour (a target) or against it (a stop)?"""
+    if favour:
+        return c.h >= level if side > 0 else c.l <= level
+    return c.l <= level if side > 0 else c.h >= level
+
+
+def ladder_r(reached: int, rest_r: float) -> float:
+    """Result in R: the shares closed at the targets reached, the rest closed at `rest_r`."""
+    done = sum(share * r for share, r in LADDER[:reached])
+    left = sum(share for share, _ in LADDER[reached:])
+    return round(done + left * rest_r, 3)
+
+
+def outcome(sig: dict, after: list[Candle], now: datetime) -> tuple[str, datetime, float] | None:
+    """Follows the exit ladder through the later candles: (result, when, R).
+
+    Before the first target the stop is the original one (-1R). After it the stop moves to entry, after the
+    second to the first target. A candle touching both a target and the stop counts as the stop. A signal still
+    open after four hours is closed at the last candle's close ("expired"). Signals saved before the ladder
+    (no third target) keep the old two-target rule."""
+    if sig.get("tp3") is None:
+        return _outcome_v1(sig, after, now)
+    side = 1 if sig["side"] == "buy" else -1
+    entry, risk = sig["entry"], abs(sig["entry"] - sig["stop"])
+    targets = [sig["tp1"], sig["tp2"], sig["tp3"]]
+    stops = [sig["stop"], entry, sig["tp1"]]
+    names = ["stop", "tp1", "tp2"]
+    reached, last = 0, None
+    for c in after:
+        if c.at <= sig["candle_at"]:
+            continue
+        last = c
+        if _hit(side, c, stops[reached], favour=False):
+            rest = (stops[reached] - entry) * side / risk
+            return names[reached], c.at, ladder_r(reached, rest)
+        while reached < 3 and _hit(side, c, targets[reached], favour=True):
+            reached += 1
+        if reached == 3:
+            return "tp3", c.at, ladder_r(3, 0)
+    if now - sig["candle_at"] >= SIGNAL_LIFE:
+        rest = ((last.c - entry) * side / risk) if last else 0.0
+        return "expired", now, ladder_r(reached, rest)
+    return None
+
+
+def _outcome_v1(sig: dict, after: list[Candle], now: datetime) -> tuple[str, datetime, float] | None:
     side = 1 if sig["side"] == "buy" else -1
     hit1 = None
     for c in after:
         if c.at <= sig["candle_at"]:
             continue
-        lo_hit = (c.l <= sig["stop"]) if side > 0 else (c.h >= sig["stop"])
         if hit1 is None:
-            if lo_hit:
-                return "stop", c.at
-            if (c.h >= sig["tp1"]) if side > 0 else (c.l <= sig["tp1"]):
+            if _hit(side, c, sig["stop"], favour=False):
+                return "stop", c.at, -1.0
+            if _hit(side, c, sig["tp1"], favour=True):
                 hit1 = c.at
-                if (c.h >= sig["tp2"]) if side > 0 else (c.l <= sig["tp2"]):
-                    return "tp2", c.at
+                if _hit(side, c, sig["tp2"], favour=True):
+                    return "tp2", c.at, 2.0
             continue
-        if (c.l <= sig["entry"]) if side > 0 else (c.h >= sig["entry"]):
-            return "tp1", hit1
-        if (c.h >= sig["tp2"]) if side > 0 else (c.l <= sig["tp2"]):
-            return "tp2", c.at
+        if _hit(side, c, sig["entry"], favour=False):
+            return "tp1", hit1, 1.0
+        if _hit(side, c, sig["tp2"], favour=True):
+            return "tp2", c.at, 2.0
     if now - sig["candle_at"] >= SIGNAL_LIFE:
-        return ("tp1", hit1) if hit1 else ("expired", now)
+        return ("tp1", hit1, 1.0) if hit1 else ("expired", now, 0.0)
     return None
