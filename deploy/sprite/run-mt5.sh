@@ -11,7 +11,7 @@ done
 [ -s "$cfg/mt5.token" ] || { umask 077; head -c 32 /dev/urandom | base64 | tr -d '/+=' > "$cfg/mt5.token"; }
 set -a; eval "$(grep '^MT5_' "$cfg/secrets.env")"; set +a  # only the MT5 login, none of the other secrets
 export MT5_BRIDGE_TOKEN_FILE="Z:${cfg//\//\\}\\mt5.token"
-ws=$(command -v wineserver || echo /usr/lib/x86_64-linux-gnu/wine/wineserver)
+ws=$(command -v wineserver || echo /opt/wine-devel/bin/wineserver)
 cp "$HOME/desk/deploy/mt5/bridge.py" "$WINEPREFIX/drive_c/bridge.py"
 stamp=$(stat -c %Y "$cfg/secrets.env")
 xvfb-run -a -s "-screen 0 1024x768x24" wine 'C:\Python311\python.exe' 'C:\bridge.py' &

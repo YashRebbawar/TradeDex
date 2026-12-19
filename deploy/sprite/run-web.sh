@@ -6,7 +6,7 @@ cd "$HOME/desk"
 if [ ! -f "$cfg/secrets.env" ]; then
   exec python3 deploy/sprite/setup_form.py 8080
 fi
-if [ -f "$cfg/add-keys" ]; then   # add optional keys (email, SEC, Twelve Data) to the saved ones, then start the app
+if [ -f "$cfg/add-keys" ]; then   # add optional keys (email, SEC, Twelve Data, FMP, MT5 demo) to the saved ones, then start the app
   python3 deploy/sprite/setup_form.py 8080 --add
   rm -f "$cfg/add-keys"
 fi
