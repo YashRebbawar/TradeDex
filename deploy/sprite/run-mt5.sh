@@ -22,8 +22,9 @@ export DISPLAY=$display
 sleep 2
 # The terminal logs in by itself from a start-up file (readable only by this user, removed once it is running):
 # the Python link only answers once the terminal is logged in, so it cannot pass the login itself.
+# [Experts] turns on Algo Trading, without which MT5 refuses orders sent from Python.
 ini="$WINEPREFIX/drive_c/mt5start.ini"
-( umask 077; printf '[Common]\r\nLogin=%s\r\nPassword=%s\r\nServer=%s\r\nKeepPrivate=1\r\nNewsEnable=0\r\n' \
+( umask 077; printf '[Common]\r\nLogin=%s\r\nPassword=%s\r\nServer=%s\r\nKeepPrivate=1\r\nNewsEnable=0\r\n[Experts]\r\nEnabled=1\r\nAllowLiveTrading=1\r\nAllowDllImport=0\r\n' \
   "$MT5_LOGIN" "$MT5_PASSWORD" "$MT5_SERVER" > "$ini" )
 # A broker's own build knows its servers (Exness: "MetaTrader 5 EXNESS"); else MetaQuotes' generic one.
 dir=$(cd "$WINEPREFIX/drive_c/Program Files" && ls -d "MetaTrader 5 "* 2>/dev/null | head -1)
