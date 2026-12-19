@@ -25,7 +25,12 @@ sleep 2
 ini="$WINEPREFIX/drive_c/mt5start.ini"
 ( umask 077; printf '[Common]\r\nLogin=%s\r\nPassword=%s\r\nServer=%s\r\nKeepPrivate=1\r\nNewsEnable=0\r\n' \
   "$MT5_LOGIN" "$MT5_PASSWORD" "$MT5_SERVER" > "$ini" )
-wine 'C:\Program Files\MetaTrader 5\terminal64.exe' '/config:C:\mt5start.ini' & tpid=$!
+# A broker's own build knows its servers (Exness: "MetaTrader 5 EXNESS"); else MetaQuotes' generic one.
+dir=$(cd "$WINEPREFIX/drive_c/Program Files" && ls -d "MetaTrader 5 "* 2>/dev/null | head -1)
+dir=${dir:-MetaTrader 5}
+export MT5_TERMINAL="C:\\Program Files\\$dir\\terminal64.exe"
+echo "terminal: $dir"
+wine "$MT5_TERMINAL" '/config:C:\mt5start.ini' & tpid=$!
 sleep 90
 rm -f "$ini"
 wine 'C:\Python311\python.exe' 'C:\bridge.py' & pid=$!
