@@ -317,3 +317,103 @@ export async function getPaper(now: Date): Promise<Paper> {
     groups: learning?.groups ?? {},
   };
 }
+
+export type Mt5Status = {
+  at: string;
+  connected: boolean;
+  demo?: boolean;
+  company?: string;
+  server?: string;
+  login?: number;
+  currency?: string;
+  balance?: number;
+  equity?: number;
+  symbol?: string;
+  bid?: number;
+  ask?: number;
+  error: string | null;
+  paused?: string | null;
+};
+export type Mt5Trade = {
+  id: string;
+  createdAt: string;
+  status: "open" | "closed" | "skipped" | "failed";
+  note: string;
+  side: "buy" | "sell";
+  lots: number | null;
+  wanted: number;
+  entry: number | null;
+  spread: number | null;
+  sl: number | null;
+  tp: number | null;
+  stage: number;
+  openedAt: string | null;
+  closedAt: string | null;
+  exit: number | null;
+  profit: number | null;
+  closedBy: "stop" | "target" | "time" | "you" | "broker" | null;
+};
+export type Mt5 = { on: boolean; closing: boolean; status: Mt5Status | null; trades: Mt5Trade[] };
+
+let demoMt5On = false;
+
+function mt5FromRow(r: Row): Mt5Trade {
+  return {
+    id: String(r.id), createdAt: String(r.created_at), status: r.status as Mt5Trade["status"], note: String(r.note ?? ""),
+    side: r.side as Mt5Trade["side"], lots: num(r.lots), wanted: Number(r.wanted), entry: num(r.entry), spread: num(r.spread),
+    sl: num(r.sl), tp: num(r.tp), stage: Number(r.stage ?? 0), openedAt: (r.opened_at as string) ?? null, closedAt: (r.closed_at as string) ?? null,
+    exit: num(r.exit), profit: num(r.profit), closedBy: (r.closed_by as Mt5Trade["closedBy"]) ?? null,
+  };
+}
+
+function demoMt5(now: Date): Mt5 {
+  const t = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
+  const base = { lots: 0.01, stage: 0, note: "", sl: null, tp: null, exit: null, profit: null, closedBy: null, closedAt: null };
+  return {
+    on: demoMt5On,
+    closing: false,
+    status: { at: now.toISOString(), connected: true, demo: true, company: "Sample Broker Ltd", server: "Sample-MT5Trial", login: 12345678, currency: "USD", balance: 104.18, equity: 103.9, symbol: "XAUUSDm", bid: 3662.1, ask: 3662.3, error: null, paused: null },
+    trades: [
+      { ...base, id: "m0", createdAt: t(0.5), status: "open", side: "sell", wanted: 3662.4, entry: 3662.2, spread: 0.2, sl: 3667.4, tp: 3647.4, openedAt: t(0.5) },
+      { ...base, id: "m1", createdAt: t(5), status: "closed", side: "sell", wanted: 3671.1, entry: 3670.9, spread: 0.24, stage: 2, openedAt: t(5), closedAt: t(4.2), exit: 3665.2, profit: 5.7, closedBy: "stop", note: "Hit the stop." },
+      { ...base, id: "m2", createdAt: t(26), status: "skipped", side: "buy", wanted: 3684, entry: null, spread: null, openedAt: null, note: "Spread was $0.95, above the $0.80 limit." },
+    ],
+  };
+}
+
+export async function getMt5(now: Date): Promise<Mt5> {
+  if (isDemo()) return demoMt5(now);
+  const db = await supabaseServer();
+  const [trades, state] = await Promise.all([
+    db.from("gold_mt5_trades").select("*").order("created_at", { ascending: false }).limit(100),
+    db.from("gold_state").select("mt5_on, mt5_close_all, mt5_status").maybeSingle(),
+  ]);
+  if (trades.error) throw new Error(trades.error.message);
+  if (state.error) throw new Error(state.error.message);
+  return {
+    on: Boolean(state.data?.mt5_on),
+    closing: Boolean(state.data?.mt5_close_all),
+    status: (state.data?.mt5_status as Mt5Status | null) ?? null,
+    trades: (trades.data ?? []).map(mt5FromRow),
+  };
+}
+
+/** The user's switches. Turning on is refused unless the worker last saw a connected demo account. */
+export async function setMt5(change: { on?: boolean; closeAll?: boolean }): Promise<void> {
+  if (isDemo()) {
+    if (change.on !== undefined) demoMt5On = change.on;
+    if (change.closeAll) demoMt5On = false;
+    return;
+  }
+  const db = await supabaseServer();
+  const userId = await currentUserId();
+  const row: Record<string, boolean> = {};
+  if (change.on !== undefined) row.mt5_on = change.on;
+  if (change.closeAll) Object.assign(row, { mt5_on: false, mt5_close_all: true });
+  const up = await db.from("gold_state").update(row).eq("user_id", userId).select("user_id");
+  if (up.error) throw new Error(up.error.message);
+  if (!up.data?.length) {
+    const ins = await db.from("gold_state").insert({ user_id: userId, ...row });
+    if (ins.error) throw new Error(ins.error.message);
+  }
+}

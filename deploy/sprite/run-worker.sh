@@ -7,7 +7,8 @@ until [ -f "$cfg/secrets.env" ]; do echo "waiting for the setup form"; sleep 30;
 set -a; . "$cfg/public.env"; . "$cfg/vapid.env"; . "$cfg/secrets.env"; set +a
 export ALPACA_KEY_ID=$ALPACA_PAPER_KEY_ID ALPACA_SECRET_KEY=$ALPACA_PAPER_SECRET_KEY
 export VAPID_SUBJECT="mailto:$ALLOWED_EMAIL" DESK_KEEP_AWAKE=1 DESK_SECRETS_FILE="$cfg/secrets.env"
-unset SUPABASE_SERVICE_ROLE_KEY NEXT_PUBLIC_SUPABASE_ANON_KEY
+unset SUPABASE_SERVICE_ROLE_KEY NEXT_PUBLIC_SUPABASE_ANON_KEY MT5_PASSWORD
+export MT5_BRIDGE_TOKEN_FILE="$cfg/mt5.token"  # made by the mt5 service once the MT5 demo login is saved
 while :; do
   DESK_USER_ID=$("$HOME/venv/bin/python" - <<'PY'
 import os, psycopg

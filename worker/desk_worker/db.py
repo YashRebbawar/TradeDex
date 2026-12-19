@@ -569,3 +569,65 @@ class DeskDB:
                  rows = case when excluded.fetched_at is null then calendar_feeds.rows else excluded.rows end,
                  last_error = excluded.last_error, updated_at = excluded.updated_at""",
             (self.user_id, feed, at if ok else None, rows, error, at))
+
+    # Gold on an MT5 demo account ----------------------------------------------------------------------
+
+    def mt5_settings(self) -> dict:
+        row = self.conn.execute("select mt5_on, mt5_close_all from gold_state where user_id = %s", (self.user_id,)).fetchone()
+        return {"on": bool(row and row["mt5_on"]), "close_all": bool(row and row["mt5_close_all"])}
+
+    def clear_mt5_close_all(self) -> None:
+        self.conn.execute("update gold_state set mt5_close_all = false, mt5_on = false where user_id = %s", (self.user_id,))
+
+    def save_mt5_status(self, status: dict) -> None:
+        self.conn.execute(
+            """insert into gold_state (user_id, mt5_status) values (%s, %s)
+               on conflict (user_id) do update set mt5_status = excluded.mt5_status""", (self.user_id, Jsonb(status)))
+
+    def gold_signal(self, signal_id) -> dict | None:
+        r = self.conn.execute("select id, side, entry, stop, tp1, tp2, tp3, risk from gold_signals where id = %s and user_id = %s",
+                              (signal_id, self.user_id)).fetchone()
+        return {**r, **{k: float(r[k]) for k in ("entry", "stop", "tp1", "tp2", "tp3", "risk") if r[k] is not None}} if r else None
+
+    def new_gold_signals(self, since: datetime) -> list[dict]:
+        """Open 5-minute signals saved since `since` that have no MT5 row yet, oldest first."""
+        rows = self.conn.execute(
+            """select s.id, s.created_at, s.side, s.setup, s.entry, s.stop, s.tp1, s.tp2, s.tp3, s.risk from gold_signals s
+               where s.user_id = %s and s.timeframe = '5min' and s.outcome = 'open' and s.created_at >= %s and s.tp3 is not null
+                 and not exists (select 1 from gold_mt5_trades m where m.signal_id = s.id)
+               order by s.created_at""", (self.user_id, since)).fetchall()
+        return [{**r, **{k: float(r[k]) for k in ("entry", "stop", "tp1", "tp2", "tp3", "risk")}} for r in rows]
+
+    def mt5_open_trades(self) -> list[dict]:
+        return self.conn.execute("select * from gold_mt5_trades where user_id = %s and status = 'open'", (self.user_id,)).fetchall()
+
+    def mt5_closed_since(self, since: datetime) -> list[dict]:
+        return self.conn.execute("select profit from gold_mt5_trades where user_id = %s and status = 'closed' and closed_at >= %s",
+                                 (self.user_id, since)).fetchall()
+
+    def _mt5_row(self, sig: dict, status: str, note: str, t: dict | None = None) -> None:
+        t = t or {}
+        self.conn.execute(
+            """insert into gold_mt5_trades (user_id, signal_id, status, note, symbol, side, lots, ticket, wanted, entry, spread,
+                                            sl, tp, opened_at)
+               values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) on conflict (signal_id) do nothing""",
+            (self.user_id, sig["id"], status, note, t.get("symbol"), sig["side"], t.get("lots"), t.get("ticket"), sig["entry"],
+             t.get("entry"), t.get("spread"), t.get("sl"), t.get("tp"), t.get("opened_at")))
+
+    def open_mt5_trade(self, sig: dict, t: dict) -> None:
+        self._mt5_row(sig, "open", "", t)
+
+    def skip_mt5_trade(self, sig: dict, why: str) -> None:
+        self._mt5_row(sig, "skipped", why)
+
+    def fail_mt5_trade(self, sig: dict, why: str) -> None:
+        self._mt5_row(sig, "failed", why)
+
+    def set_mt5_stage(self, trade_id, stage: int, sl: float) -> None:
+        self.conn.execute("update gold_mt5_trades set stage = %s, sl = %s where id = %s and user_id = %s", (stage, sl, trade_id, self.user_id))
+
+    def close_mt5_trade(self, trade_id, c: dict) -> None:
+        self.conn.execute(
+            """update gold_mt5_trades set status = 'closed', exit = %s, profit = %s, closed_at = %s, closed_by = %s, note = %s
+               where id = %s and user_id = %s""",
+            (c["exit"], c["profit"], c["closed_at"], c["closed_by"], c["note"], trade_id, self.user_id))

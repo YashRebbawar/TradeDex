@@ -4,7 +4,7 @@ It runs in place of the web app until ~/desk-config/secrets.env exists, on the S
 the Sprite's owner can open. Nothing is logged or echoed back. After saving, it exits and the service
 restarts into the app. To change a secret later, delete secrets.env and restart the http service.
 
-With --add it shows only the optional keys (email, SEC, Twelve Data) and merges them into the existing secrets.env:
+With --add it shows only the optional keys (email, SEC, Twelve Data, FMP, MT5 demo) and merges them into the existing secrets.env:
 create ~/desk-config/add-keys and restart the http service. A blank field keeps what is there.
 The worker notices the file changed and restarts itself to use them.
 """
@@ -39,6 +39,11 @@ FIELDS = [
      "twelvedata.com, API Keys. For gold (XAU/USD) signals; the worker keeps to the daily cap on the Gold page.", True),
     ("FMP_API_KEY", "FMP API key (optional)", False, r"^[A-Za-z0-9]{16,64}$",
      "financialmodelingprep.com, Dashboard. For earnings dates on the Scanner, Watchlist and Planner: one request a day.", True),
+    ("MT5_LOGIN", "MT5 demo account number (optional)", False, r"^\d{4,12}$",
+     "A DEMO account only: the desk refuses to trade any other. From your broker's demo account email or MT5.", False),
+    ("MT5_PASSWORD", "MT5 demo password (optional)", False, r"^\S{4,64}$", "The trading (master) password, not the investor one.", True),
+    ("MT5_SERVER", "MT5 demo server (optional)", False, r"^[A-Za-z0-9][A-Za-z0-9 ._-]{2,63}$",
+     "Exactly as shown in the account email, for example Exness-MT5Trial8.", False),
 ]
 
 

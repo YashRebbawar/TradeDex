@@ -38,6 +38,7 @@ from zoneinfo import ZoneInfo
 from . import events as eventsmod
 from . import gold as goldmod
 from . import news as newsmod
+from . import mt5 as mt5mod
 from . import paper as papermod
 from . import report
 from . import scanner
@@ -555,6 +556,14 @@ def stay_awake(now: datetime) -> bool:
     return active(now) or active(now + AWAKE_BEFORE)
 
 
+def mt5_bridge(env) -> mt5mod.Bridge | None:
+    path = env.get("MT5_BRIDGE_TOKEN_FILE")
+    if not (path and os.path.exists(path)):
+        return None
+    with open(path, encoding="utf-8") as f:
+        return mt5mod.Bridge(env.get("MT5_BRIDGE_URL", "http://127.0.0.1:18812"), f.read().strip())
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--once", action="store_true", help="sync once and exit")
@@ -581,6 +590,7 @@ def main() -> int:
     sec: dict = {}
     gold = GoldJob(env["TWELVE_DATA_API_KEY"]) if env.get("TWELVE_DATA_API_KEY") else None
     calendar_at: datetime | None = None
+    bridge = None  # the MT5 demo account, once its login is saved and the mt5 service has made its token
     calendars = CalendarJob(env.get("FMP_API_KEY") or None)
     if not (args.scan or args.report or args.once):
         try:
@@ -667,6 +677,14 @@ def main() -> int:
                     except Exception:  # one failing job never stops the fill sync
                         db.rollback()
                         log.exception("%s failed", job)
+            if not args.once and bridge is None:
+                bridge = mt5_bridge(env)
+            if not args.once and bridge and goldmod.gold_open(now):
+                try:  # after the gold job, so a new signal is entered in the same minute; also outside the desk's hours
+                    log.info(mt5mod.run(db, bridge, now))
+                except Exception:
+                    db.rollback()
+                    log.exception("mt5 failed")
             if not args.once:
                 try:  # Saturday, outside the trading window
                     check_weekly_report(db, notifier, now, app_url)
