@@ -9,17 +9,18 @@ until [ -f "$cfg/secrets.env" ] && grep -q '^MT5_LOGIN=' "$cfg/secrets.env"; do
   echo "waiting for the MT5 demo login (setup form, optional keys)"; sleep 60
 done
 [ -s "$cfg/mt5.token" ] || { umask 077; head -c 32 /dev/urandom | base64 | tr -d '/+=' > "$cfg/mt5.token"; }
-set -a; . "$cfg/secrets.env"; set +a
+set -a; eval "$(grep '^MT5_' "$cfg/secrets.env")"; set +a  # only the MT5 login, none of the other secrets
 export MT5_BRIDGE_TOKEN_FILE="Z:${cfg//\//\\}\\mt5.token"
+ws=$(command -v wineserver || echo /usr/lib/x86_64-linux-gnu/wine/wineserver)
 cp "$HOME/desk/deploy/mt5/bridge.py" "$WINEPREFIX/drive_c/bridge.py"
 stamp=$(stat -c %Y "$cfg/secrets.env")
-xvfb-run -a -s "-screen 0 1024x768x24" wine python 'C:\bridge.py' &
+xvfb-run -a -s "-screen 0 1024x768x24" wine 'C:\Python311\python.exe' 'C:\bridge.py' &
 pid=$!
 while kill -0 "$pid" 2>/dev/null; do
   sleep 30
   if [ "$(stat -c %Y "$cfg/secrets.env")" != "$stamp" ]; then
-    echo "secrets changed: restarting MT5"; kill "$pid"; wineserver -k; exit 0
+    echo "secrets changed: restarting MT5"; kill "$pid"; "$ws" -k; exit 0
   fi
 done
-wineserver -k
+"$ws" -k
 exit 1
