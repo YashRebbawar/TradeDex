@@ -679,7 +679,7 @@ def main() -> int:
                         log.exception("%s failed", job)
             if not args.once and bridge is None:
                 bridge = mt5_bridge(env)
-            if not args.once and bridge and goldmod.gold_open(now):
+            if not args.once and bridge and (goldmod.gold_open(now) or now.minute % 5 == 0):  # status every 5 minutes when closed
                 try:  # after the gold job, so a new signal is entered in the same minute; also outside the desk's hours
                     log.info(mt5mod.run(db, bridge, now))
                 except Exception:

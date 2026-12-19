@@ -14,13 +14,27 @@ export MT5_BRIDGE_TOKEN_FILE="Z:${cfg//\//\\}\\mt5.token"
 ws=$(command -v wineserver || echo /opt/wine-devel/bin/wineserver)
 cp "$HOME/desk/deploy/mt5/bridge.py" "$WINEPREFIX/drive_c/bridge.py"
 stamp=$(stat -c %Y "$cfg/secrets.env")
-xvfb-run -a -s "-screen 0 1024x768x24" wine 'C:\Python311\python.exe' 'C:\bridge.py' &
-pid=$!
+"$ws" -k 2>/dev/null; sleep 1
+# One virtual screen for the terminal and the bridge.
+display=:70
+Xvfb $display -screen 0 1024x768x24 -nolisten tcp & xpid=$!
+export DISPLAY=$display
+sleep 2
+# The terminal logs in by itself from a start-up file (readable only by this user, removed once it is running):
+# the Python link only answers once the terminal is logged in, so it cannot pass the login itself.
+ini="$WINEPREFIX/drive_c/mt5start.ini"
+( umask 077; printf '[Common]\r\nLogin=%s\r\nPassword=%s\r\nServer=%s\r\nKeepPrivate=1\r\nNewsEnable=0\r\n' \
+  "$MT5_LOGIN" "$MT5_PASSWORD" "$MT5_SERVER" > "$ini" )
+wine 'C:\Program Files\MetaTrader 5\terminal64.exe' '/config:C:\mt5start.ini' & tpid=$!
+sleep 90
+rm -f "$ini"
+wine 'C:\Python311\python.exe' 'C:\bridge.py' & pid=$!
+stop() { kill "$pid" "$tpid" 2>/dev/null; "$ws" -k; kill "$xpid" 2>/dev/null; rm -f "$ini"; }
 while kill -0 "$pid" 2>/dev/null; do
   sleep 30
   if [ "$(stat -c %Y "$cfg/secrets.env")" != "$stamp" ]; then
-    echo "secrets changed: restarting MT5"; kill "$pid"; "$ws" -k; exit 0
+    echo "secrets changed: restarting MT5"; stop; exit 0
   fi
 done
-"$ws" -k
+stop
 exit 1

@@ -42,11 +42,15 @@ def connect() -> None:
     if mt5.terminal_info() is not None and mt5.account_info() is not None:
         return
     mt5.shutdown()
-    ok = mt5.initialize(path=TERMINAL, login=int(os.environ["MT5_LOGIN"]), password=os.environ["MT5_PASSWORD"],
-                        server=os.environ["MT5_SERVER"], timeout=60000)
-    if not ok:
+    # The service starts the terminal already logged in; attach to it, and log in again only if it is not.
+    if not mt5.initialize(path=TERMINAL, timeout=60000):
         code, text = mt5.last_error()
-        raise RuntimeError(f"MT5 login failed ({code}): {text}")
+        raise RuntimeError(f"MT5 terminal not reachable ({code}): {text}")
+    a = mt5.account_info()
+    if a is None or a.login != int(os.environ["MT5_LOGIN"]):
+        if not mt5.login(int(os.environ["MT5_LOGIN"]), password=os.environ["MT5_PASSWORD"], server=os.environ["MT5_SERVER"], timeout=60000):
+            code, text = mt5.last_error()
+            raise RuntimeError(f"MT5 login failed ({code}): {text}")
 
 
 def _is_demo() -> bool:
