@@ -662,7 +662,8 @@ def main() -> int:
                 except Exception:
                     db.rollback()
                     log.exception("heartbeat failed")
-            if not args.once and (stay_awake(now) or report.report_due(now, db.last_weekly_report(), IST)):
+            if not args.once and (stay_awake(now) or report.report_due(now, db.last_weekly_report(), IST)
+                                  or (bridge is not None and goldmod.gold_open(now) and db.mt5_open_trades())):  # follow an open MT5 trade overnight
                 keep_awake()
             if not args.once and active(now) and (calendar_at is None or now - calendar_at >= CALENDAR_EVERY):
                 refresh_calendar(broker, now, db)
