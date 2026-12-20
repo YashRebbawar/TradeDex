@@ -41,7 +41,7 @@ export function GoldPaper({ paper, price }: { paper: Paper; price: number | null
             <div className="divide-y divide-line">
               {open.map((t) => {
                 const l = live(t);
-                return <TradeRow key={t.id} side={t.side} title={t.setup} detail={`at ${t.entry.toFixed(2)} · ${ist(t.openedAt)} IST`} money={l === null ? "–" : usd(l)} moneyClass={tone(l)} />;
+                return <TradeRow key={t.id} side={t.side} frame={t.timeframe} title={t.setup} detail={`at ${t.entry.toFixed(2)} · ${ist(t.openedAt)} IST`} money={l === null ? "–" : usd(l)} moneyClass={tone(l)} />;
               })}
             </div>
           </div>
@@ -50,7 +50,7 @@ export function GoldPaper({ paper, price }: { paper: Paper; price: number | null
         <div>
           <SubHead>Latest trades · tap one for its lesson</SubHead>
           {closed.length === 0 ? (
-            <Empty>No closed trades yet. Each 5-minute signal opens one here.</Empty>
+            <Empty>No closed trades yet. Each new signal opens one here.</Empty>
           ) : (
             <>
               <ClosedList trades={recent} />
@@ -84,7 +84,7 @@ function ClosedList({ trades }: { trades: PaperTrade[] }) {
         <li key={t.id}>
           <details>
             <summary className="cursor-pointer list-none">
-              <TradeRow side={t.side} title={t.setup} detail={`${RESULT[t.result ?? "open"]} · ${ist(t.openedAt)} IST`} money={usd(t.pnlUsd ?? 0)} moneyClass={tone(t.pnlUsd)} />
+              <TradeRow side={t.side} frame={t.timeframe} title={t.setup} detail={`${RESULT[t.result ?? "open"]} · ${ist(t.openedAt)} IST`} money={usd(t.pnlUsd ?? 0)} moneyClass={tone(t.pnlUsd)} />
             </summary>
             <div className="mb-2 grid gap-1.5 rounded-lg bg-panel-2/60 p-3 text-sm">
               {t.wentWell && <Lesson label="Went well" text={t.wentWell} className="text-gain" />}

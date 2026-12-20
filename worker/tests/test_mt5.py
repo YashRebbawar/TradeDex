@@ -103,3 +103,22 @@ def test_run_does_nothing_when_switched_off():
     db, br = FakeDB(on=False), FakeBridge()
     mt5.run(db, br, NOW)
     assert "open" not in br.calls and db.rows == []
+
+
+def test_run_trades_every_timeframe_but_only_one_open_trade_per_timeframe():
+    db, br = FakeDB(), FakeBridge()
+    db.open = [{"id": "t0", "ticket": 7, "timeframe": "5min", "opened_at": None, "signal_id": "s0", "stage": 0, "entry": 2650.0}]
+    br_positions = {"positions": [{"ticket": 7}]}
+    orig = br.call
+    br.call = lambda op, **a: br_positions if op == "positions" else ({"ok": True} if op == "modify" else orig(op, **a))
+    db.gold_signal = lambda _id: None
+    hour = {**SIG, "id": "s2", "timeframe": "1h"}
+    five = {**SIG, "id": "s3", "timeframe": "5min"}
+    db.new_gold_signals = lambda _since: [hour, five]
+    mt5.run(db, br, NOW)
+    assert db.rows[0][0] == "open"
+    assert db.rows[1] == ("skipped", "A 5-minute trade was already open: one per timeframe.")
+
+
+def test_a_one_hour_trade_is_held_longer_than_a_five_minute_one():
+    assert mt5.HOLD["1h"] > mt5.HOLD["15min"] > mt5.HOLD["5min"]

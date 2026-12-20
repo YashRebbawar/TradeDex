@@ -29,7 +29,7 @@ async function GoldAccount() {
   return (
     <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
       {demo && <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">Demo data, made up. Trades and lessons here are samples.</p>}
-      <p className="text-sm text-muted">Every 5-minute gold signal is traded on both accounts below.</p>
+      <p className="text-sm text-muted">Every gold signal, 5-minute, 15-minute and 1-hour, is traded on both accounts below.</p>
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <GoldMt5 mt5={mt5} now={now} />
         <GoldPaper paper={paper} price={state?.price ?? null} />
@@ -48,10 +48,10 @@ async function GoldAccount() {
           </More>
           <More title="Safety limits on the demo account">
             <p>
-              One trade at a time at 0.01 lot. No new trades after 3 losses or a 6% drop in an IST day. No order when the spread is above $0.80, the signal is
+              0.01 lot, and one open trade per timeframe at most. No new trades after 3 losses or a 6% drop in an IST day. No order when the spread is above $0.80, the signal is
               over 5 minutes old, or price has run 30% of the risk past the entry.
             </p>
-            <p>Past the first target the stop moves to entry, past the second to the first target. A trade still open after 4 hours is closed.</p>
+            <p>Past the first target the stop moves to entry, past the second to the first target. A trade still open at its time limit is closed: 4 hours for 5-minute, 12 hours for 15-minute, 48 hours for 1-hour.</p>
           </More>
           <More title="What the paper account has learned">
             <p>Each closed trade gets a lesson, rewritten by a Claude review every weekday at 07:12 IST, which may also add or remove one learned rule a week.</p>

@@ -31,10 +31,11 @@ MAX_AGE = timedelta(minutes=5)
 MAX_RUN = 0.30  # of the risk, past the entry in the signal's direction
 MAX_LOSSES = 3
 MAX_DAY_DROP = 0.06
-HOLD = timedelta(hours=4)
+HOLD = {"5min": timedelta(hours=4), "15min": timedelta(hours=12), "1h": timedelta(hours=48)}  # each signal's own life
+LABEL = {"5min": "5-minute", "15min": "15-minute", "1h": "1-hour"}
 
 
-NOTES = {"stop": "Hit the stop.", "target": "Reached the third target.", "time": "Closed after four hours.",
+NOTES = {"stop": "Hit the stop.", "target": "Reached the third target.", "time": "Closed at its time limit.",
          "you": "Closed from the desk.", "broker": "Closed in MT5 or by the broker."}
 
 
@@ -160,7 +161,7 @@ def run(db, bridge: Bridge, now: datetime) -> str:
             done.append(f"closed {t['ticket']} ({how})")
             continue
         sig = db.gold_signal(t["signal_id"])
-        why = "you" if settings["close_all"] else "time" if t["opened_at"] and now - t["opened_at"] >= HOLD else None
+        why = "you" if settings["close_all"] else "time" if t["opened_at"] and now - t["opened_at"] >= HOLD.get(t.get("timeframe") or "5min", HOLD["5min"]) else None
         if why:
             r = bridge.call("close", ticket=int(t["ticket"]), comment=f"desk {why}")
             if not r.get("ok"):
@@ -178,9 +179,11 @@ def run(db, bridge: Bridge, now: datetime) -> str:
         today = db.mt5_closed_since(ist_day_start(now))
         block = day_block(today, float(st.get("balance") or 0))
         status["paused"] = block
+        busy = {t.get("timeframe") or "5min" for t in db.mt5_open_trades()}
         for sig in db.new_gold_signals(now - MAX_AGE):
-            if db.mt5_open_trades() or positions:
-                db.skip_mt5_trade(sig, "Another trade was open: one at a time.")
+            tf = sig.get("timeframe") or "5min"
+            if tf in busy:
+                db.skip_mt5_trade(sig, f"A {LABEL.get(tf, tf)} trade was already open: one per timeframe.")
                 continue
             if block:
                 db.skip_mt5_trade(sig, block)
@@ -195,7 +198,7 @@ def run(db, bridge: Bridge, now: datetime) -> str:
                                         "entry": r.get("price"), "spread": round(float(r["ask"]) - float(r["bid"]), 2),
                                         "sl": order["sl"], "tp": order["tp"], "opened_at": now})
                 done.append(f"opened {sig['side']} {r['order']}")
-                positions[r["order"]] = {}
+                busy.add(tf)
             else:
                 db.fail_mt5_trade(sig, f"MT5 refused the order ({r.get('retcode')}): {r.get('comment')}")
     db.save_mt5_status(status)

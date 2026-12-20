@@ -347,10 +347,8 @@ def run_gold(db: DeskDB, job: GoldJob, notifier: Notifier, now: datetime, macro:
 
 
 def _open_paper(db: DeskDB, signal_id, sig: dict, ctx: dict, now: datetime, macro: eventsmod.Macro | None) -> None:
-    """A paper trade on the simulated Exness Standard account for each saved signal (5-minute only: the
-    $100 account cannot carry the wider 15-minute and 1-hour stops)."""
-    if sig.get("timeframe", "5min") != "5min":
-        return
+    """A paper trade on the simulated Exness Standard account for each saved signal, on every timeframe;
+    none when the balance cannot cover the loss at the stop."""
     near = False
     if macro:
         near = any(w[0] - timedelta(minutes=30) <= now <= w[1] for w in (e.window() for e in macro.events) if w)

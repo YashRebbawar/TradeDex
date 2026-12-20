@@ -42,7 +42,7 @@ export function Mt5Switch({ on, ready, hasOpen, closing }: { on: boolean; ready:
       </div>
       {confirm && !on && (
         <p className="text-xs text-muted">
-          Every new 5-minute signal is then placed without asking you, at 0.01 lot with its stop and target. Demo account only: the desk refuses any other.
+          Every new gold signal, on every timeframe, is then placed without asking you, at 0.01 lot with its stop and target. Demo account only: the desk refuses any other.
         </p>
       )}
       {message && (

@@ -28,12 +28,29 @@ export function Headline({ balance, sub, figures }: { balance: string; sub?: Rea
   );
 }
 
-/** One trade as two short lines: side and name with the money on the right, then the outcome and time. */
-export function TradeRow({ side, title, detail, money, moneyClass = "" }: { side: "buy" | "sell"; title?: string; detail: ReactNode; money: string; moneyClass?: string }) {
+const FRAME: Record<string, string> = { "5min": "5m", "15min": "15m", "1h": "1h" };
+
+/** One trade as two short lines: timeframe, side and name with the money on the right, then the outcome and time. */
+export function TradeRow({
+  side,
+  frame,
+  title,
+  detail,
+  money,
+  moneyClass = "",
+}: {
+  side: "buy" | "sell";
+  frame?: string;
+  title?: string;
+  detail: ReactNode;
+  money: string;
+  moneyClass?: string;
+}) {
   return (
     <div className="flex items-start justify-between gap-3 py-2 text-sm">
       <div className="min-w-0">
         <div className="truncate">
+          {frame && <span className="num mr-1.5 rounded bg-panel-2 px-1.5 py-0.5 text-[11px] text-muted">{FRAME[frame] ?? frame}</span>}
           <span className={side === "buy" ? "text-gain" : "text-loss"}>{side === "buy" ? "Buy" : "Sell"}</span>
           {title && <span> {title}</span>}
         </div>

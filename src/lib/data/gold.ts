@@ -241,6 +241,7 @@ export async function setGoldCap(cap: number): Promise<void> {
 
 export type PaperTrade = {
   id: string;
+  timeframe?: GoldTimeframe;
   side: "buy" | "sell";
   setup: string;
   openedAt: string;
@@ -271,7 +272,7 @@ export const PAPER_START = 100;
 
 function paperFromRow(r: Row): PaperTrade {
   return {
-    id: String(r.id), side: r.side as PaperTrade["side"], setup: String(r.setup), openedAt: String(r.opened_at),
+    id: String(r.id), timeframe: (r.timeframe as GoldTimeframe) ?? "5min", side: r.side as PaperTrade["side"], setup: String(r.setup), openedAt: String(r.opened_at),
     entry: Number(r.entry), spread: Number(r.spread), lots: Number(r.lots), riskUsd: Number(r.risk_usd),
     status: r.status as PaperTrade["status"], closedAt: (r.closed_at as string) ?? null, result: (r.result as PaperTrade["result"]) ?? null,
     r: num(r.r), pnlUsd: num(r.pnl_usd), mae: num(r.mae), mfe: num(r.mfe), minutes: num(r.minutes),
@@ -341,6 +342,7 @@ export type Mt5Status = {
 };
 export type Mt5Trade = {
   id: string;
+  timeframe?: GoldTimeframe;
   createdAt: string;
   status: "open" | "closed" | "skipped" | "failed";
   note: string;
@@ -364,7 +366,7 @@ let demoMt5On = false;
 
 function mt5FromRow(r: Row): Mt5Trade {
   return {
-    id: String(r.id), createdAt: String(r.created_at), status: r.status as Mt5Trade["status"], note: String(r.note ?? ""),
+    id: String(r.id), timeframe: (r.timeframe as GoldTimeframe) ?? "5min", createdAt: String(r.created_at), status: r.status as Mt5Trade["status"], note: String(r.note ?? ""),
     side: r.side as Mt5Trade["side"], lots: num(r.lots), wanted: Number(r.wanted), entry: num(r.entry), spread: num(r.spread),
     sl: num(r.sl), tp: num(r.tp), stage: Number(r.stage ?? 0), openedAt: (r.opened_at as string) ?? null, closedAt: (r.closed_at as string) ?? null,
     exit: num(r.exit), profit: num(r.profit), closedBy: (r.closed_by as Mt5Trade["closedBy"]) ?? null,

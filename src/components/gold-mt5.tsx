@@ -5,9 +5,9 @@ import { Headline, SubHead, TradeRow, ist, tone, usd } from "@/components/gold-a
 
 const STALE_MS = 5 * 60_000;
 const STAGE = ["", " · stop moved to entry", " · stop moved to first target"];
-const CLOSED_BY: Record<string, string> = { stop: "Hit the stop", target: "Hit the target", time: "Closed after 4 hours", you: "Closed by you", broker: "Closed by the broker" };
+const CLOSED_BY: Record<string, string> = { stop: "Hit the stop", target: "Hit the target", time: "Closed at its time limit", you: "Closed by you", broker: "Closed by the broker" };
 
-/** Automatic trading of the 5-minute signals on an MT5 demo account: balance, the switch, open trades and the latest results. */
+/** Automatic trading of the gold signals of every timeframe on an MT5 demo account: balance, the switch, open trades and the latest results. */
 export function GoldMt5({ mt5, now }: { mt5: Mt5; now: Date }) {
   const s = mt5.status;
   const stale = !s || now.getTime() - new Date(s.at).getTime() > STALE_MS;
@@ -57,6 +57,7 @@ export function GoldMt5({ mt5, now }: { mt5: Mt5; now: Date }) {
                     <TradeRow
                       key={t.id}
                       side={t.side}
+                      frame={t.timeframe}
                       title={`${t.lots ?? 0.01} lot at ${t.entry?.toFixed(2) ?? "–"}`}
                       detail={`stop ${t.sl?.toFixed(2) ?? "–"} · target ${t.tp?.toFixed(2) ?? "–"}${STAGE[t.stage] ?? ""}`}
                       money={l === null ? "–" : usd(l)}
@@ -71,13 +72,14 @@ export function GoldMt5({ mt5, now }: { mt5: Mt5; now: Date }) {
           <div>
             <SubHead>Latest trades</SubHead>
             {closed.length === 0 ? (
-              <Empty>No closed trades yet. With automatic trading on, each new 5-minute signal is placed here.</Empty>
+              <Empty>No closed trades yet. With automatic trading on, each new signal is placed here.</Empty>
             ) : (
               <div className="divide-y divide-line">
                 {closed.slice(0, 5).map((t) => (
                   <TradeRow
                     key={t.id}
                     side={t.side}
+                    frame={t.timeframe}
                     title={`at ${t.entry?.toFixed(2) ?? "–"}`}
                     detail={`${t.closedBy ? CLOSED_BY[t.closedBy] : "Closed"} · ${ist(t.closedAt ?? t.createdAt)} IST`}
                     money={usd(t.profit ?? 0)}

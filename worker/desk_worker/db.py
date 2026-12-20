@@ -590,10 +590,10 @@ class DeskDB:
         return {**r, **{k: float(r[k]) for k in ("entry", "stop", "tp1", "tp2", "tp3", "risk") if r[k] is not None}} if r else None
 
     def new_gold_signals(self, since: datetime) -> list[dict]:
-        """Open 5-minute signals saved since `since` that have no MT5 row yet, oldest first."""
+        """Open signals of every timeframe saved since `since` that have no MT5 row yet, oldest first."""
         rows = self.conn.execute(
-            """select s.id, s.created_at, s.side, s.setup, s.entry, s.stop, s.tp1, s.tp2, s.tp3, s.risk from gold_signals s
-               where s.user_id = %s and s.timeframe = '5min' and s.outcome = 'open' and s.created_at >= %s and s.tp3 is not null
+            """select s.id, s.created_at, s.timeframe, s.side, s.setup, s.entry, s.stop, s.tp1, s.tp2, s.tp3, s.risk from gold_signals s
+               where s.user_id = %s and s.outcome = 'open' and s.created_at >= %s and s.tp3 is not null
                  and not exists (select 1 from gold_mt5_trades m where m.signal_id = s.id)
                order by s.created_at""", (self.user_id, since)).fetchall()
         return [{**r, **{k: float(r[k]) for k in ("entry", "stop", "tp1", "tp2", "tp3", "risk")}} for r in rows]
@@ -608,11 +608,11 @@ class DeskDB:
     def _mt5_row(self, sig: dict, status: str, note: str, t: dict | None = None) -> None:
         t = t or {}
         self.conn.execute(
-            """insert into gold_mt5_trades (user_id, signal_id, status, note, symbol, side, lots, ticket, wanted, entry, spread,
+            """insert into gold_mt5_trades (user_id, signal_id, timeframe, status, note, symbol, side, lots, ticket, wanted, entry, spread,
                                             sl, tp, opened_at)
-               values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) on conflict (signal_id) do nothing""",
-            (self.user_id, sig["id"], status, note, t.get("symbol"), sig["side"], t.get("lots"), t.get("ticket"), sig["entry"],
-             t.get("entry"), t.get("spread"), t.get("sl"), t.get("tp"), t.get("opened_at")))
+               values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) on conflict (signal_id) do nothing""",
+            (self.user_id, sig["id"], sig.get("timeframe") or "5min", status, note, t.get("symbol"), sig["side"], t.get("lots"),
+             t.get("ticket"), sig["entry"], t.get("entry"), t.get("spread"), t.get("sl"), t.get("tp"), t.get("opened_at")))
 
     def open_mt5_trade(self, sig: dict, t: dict) -> None:
         self._mt5_row(sig, "open", "", t)
