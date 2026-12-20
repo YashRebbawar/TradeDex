@@ -23,7 +23,7 @@ export function Mt5Switch({ on, ready, hasOpen, closing }: { on: boolean; ready:
         ) : confirm ? (
           <>
             <button onClick={() => run(() => setMt5OnAction(true))} disabled={pending} className="rounded-md bg-accent px-3 py-2 text-sm font-semibold text-bg disabled:opacity-50">
-              {pending ? "Turning on…" : "Yes, trade the signals on the demo account"}
+              {pending ? "Turning on…" : "Yes, turn it on"}
             </button>
             <button onClick={() => setConfirm(false)} disabled={pending} className="rounded-md px-3 py-2 text-sm text-muted hover:bg-panel-2">
               Cancel
