@@ -29,11 +29,20 @@ export function GoldMt5({ mt5, now }: { mt5: Mt5; now: Date }) {
 
         {s?.demo && (
           <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <Big label="Balance" value={s.balance != null ? `$${s.balance.toFixed(2)}` : "–"} sub={s.equity != null ? `equity $${s.equity.toFixed(2)}` : undefined} />
+            <Big
+              label="Balance"
+              value={s.balance != null ? `$${s.balance.toFixed(2)}` : "–"}
+              sub={s.equity != null ? `equity $${s.equity.toFixed(2)} · ${s.live ? "live" : `as of ${ist(s.at)} IST`}` : undefined}
+            />
             <Big label="Desk profit" value={closed.length ? usd(pnl) : "–"} className={tone(closed.length ? pnl : null)} sub={`${closed.length} closed trade${closed.length === 1 ? "" : "s"}`} />
             <Big label="Win rate" value={closed.length ? `${Math.round((wins / closed.length) * 100)}%` : "–"} sub={`${wins} of ${closed.length}`} />
             <Big label="Live spread" value={s.bid != null && s.ask != null ? `$${(s.ask - s.bid).toFixed(2)}` : "–"} sub={s.symbol ?? undefined} />
           </dl>
+        )}
+        {s?.demo && (
+          <p className="text-xs text-muted">
+            Balance and equity cover the whole demo account, including trades you place yourself in the Exness app. Desk profit counts only the desk&apos;s own trades.
+          </p>
         )}
 
         <Mt5Switch on={mt5.on} ready={ready} hasOpen={open.length > 0} closing={mt5.closing} />

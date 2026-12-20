@@ -1,4 +1,7 @@
 import "server-only";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { supabaseServer } from "../supabase/server";
 import { currentUserId } from "./desk";
 import { isDemo } from "./index";
@@ -333,6 +336,8 @@ export type Mt5Status = {
   ask?: number;
   error: string | null;
   paused?: string | null;
+  /** True when balance and equity were read from MT5 for this page view, not from the worker's last save. */
+  live?: boolean;
 };
 export type Mt5Trade = {
   id: string;
@@ -393,9 +398,25 @@ export async function getMt5(now: Date): Promise<Mt5> {
   return {
     on: Boolean(state.data?.mt5_on),
     closing: Boolean(state.data?.mt5_close_all),
-    status: (state.data?.mt5_status as Mt5Status | null) ?? null,
+    status: await liveMt5Status((state.data?.mt5_status as Mt5Status | null) ?? null, now),
     trades: (trades.data ?? []).map(mt5FromRow),
   };
+}
+
+/** Balance and equity straight from the MT5 bridge on this machine, so the page matches the broker's app;
+ *  the worker's last save stands when the bridge does not answer within 3 seconds. */
+async function liveMt5Status(saved: Mt5Status | null, now: Date): Promise<Mt5Status | null> {
+  try {
+    const token = (await readFile(process.env.MT5_BRIDGE_TOKEN_FILE ?? join(homedir(), "desk-config", "mt5.token"), "utf8")).trim();
+    const res = await fetch("http://127.0.0.1:18812/status", { method: "POST", headers: { "X-Token": token }, signal: AbortSignal.timeout(3000), cache: "no-store" });
+    if (!res.ok) return saved;
+    const d = (await res.json()) as Partial<Mt5Status>;
+    if (typeof d.balance !== "number" || typeof d.equity !== "number" || !d.demo) return saved;
+    // The connection line and the switch still go by the worker's own last check (saved.at), not by this read.
+    return { ...(saved ?? { at: now.toISOString(), connected: false, error: null }), demo: true, currency: d.currency ?? saved?.currency, balance: d.balance, equity: d.equity, live: true };
+  } catch {
+    return saved;
+  }
 }
 
 /** The user's switches. Turning on is refused unless the worker last saw a connected demo account. */
