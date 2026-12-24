@@ -49,11 +49,15 @@ wine --version
 
 step "MT5 and Windows Python in the Wine prefix"
 dl=$(mktemp -d)
-run_x() { xvfb-run -a -s "-screen 0 1024x768x24" "$@"; }
-if ! [ -f "$WINEPREFIX/system.reg" ]; then
-  WINEDLLOVERRIDES="mscoree,mshtml=" run_x wineboot -u
-  wineserver -w
-fi
+# One virtual screen for the whole step: a screen per command (xvfb-run) vanishes under Wine's background
+# processes and leaves `wineserver -w` waiting for ever.
+Xvfb :71 -screen 0 1024x768x24 -nolisten tcp >/dev/null 2>&1 & xvfb=$!
+trap 'wineserver -k 2>/dev/null; kill $xvfb 2>/dev/null' EXIT
+export DISPLAY=:71
+sleep 2
+run_x() { "$@"; }
+WINEDLLOVERRIDES="mscoree,mshtml=" timeout 300 wineboot -u || true  # quick when the prefix is already made
+timeout 120 wineserver -w || wineserver -k || true
 py="$WINEPREFIX/drive_c/Python311"
 if ! [ -f "$py/python.exe" ]; then
   # The embeddable zip: the Windows installer crashes under Wine.
@@ -73,6 +77,9 @@ if ! ls -d "$WINEPREFIX/drive_c/Program Files/MetaTrader 5 "* >/dev/null 2>&1; t
 fi
 ls -d "$WINEPREFIX/drive_c/Program Files/MetaTrader 5"* || echo "WARNING: no MT5 terminal installed; MT5 demo trading will not start"
 rm -rf "$dl"
+wineserver -k 2>/dev/null || true
+kill $xvfb 2>/dev/null || true
+trap - EXIT
 
 step "the web app and the worker (bootstrap)"
 bash deploy/sprite/bootstrap.sh "$supabase_url" "$supabase_anon" "https://$domain"
