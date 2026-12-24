@@ -111,10 +111,38 @@ function Lesson({ label, text, className }: { label: string; text: string; class
   );
 }
 
-/** What the paper account has learned: the rules the daily review added, and results by group. */
-export function GoldLearning({ paper }: { paper: Paper }) {
+/** The newest lessons in plain sight. Trades that taught the same thing share one line. */
+function LatestLessons({ trades }: { trades: PaperTrade[] }) {
+  const byText = new Map<string, PaperTrade[]>();
+  for (const t of trades) if (t.learned) byText.set(t.learned, [...(byText.get(t.learned) ?? []), t]);
+  const items = [...byText].slice(0, 5);
+  if (!items.length) return <Empty>No lessons yet. Each paper trade gets one shortly after it closes.</Empty>;
   return (
-    <div className="grid gap-3">
+    <ul className="divide-y divide-line">
+      {items.map(([text, from]) => {
+        const pnl = from.reduce((a, t) => a + (t.pnlUsd ?? 0), 0);
+        return (
+          <li key={text} className="grid gap-1 py-3 text-sm first:pt-0">
+            <p>{text}</p>
+            {from[0].wentWrong && <p className="text-muted">{from.length > 1 ? "Latest: " : ""}{from[0].wentWrong}</p>}
+            <p className="text-xs text-muted">
+              {[...new Set(from.map((t) => t.setup))].join(", ")} · {from.length} trade{from.length === 1 ? "" : "s"} ·{" "}
+              <span className={`num ${tone(pnl)}`}>{usd(pnl)}</span>
+            </p>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** What the paper account has learned: the latest lessons, the rules the daily review added, and results by group. */
+export function GoldLearning({ paper }: { paper: Paper }) {
+  const closed = paper.trades.filter((t) => t.status === "closed");
+  return (
+    <div className="grid gap-4">
+      <LatestLessons trades={closed} />
+      <SubHead>Rules added from these lessons</SubHead>
       {paper.changes.length === 0 ? (
         <p className="text-sm text-muted">No learned rules yet. The daily Claude review adds at most one a week, and only after 30 or more trades in a losing group.</p>
       ) : (
@@ -127,7 +155,17 @@ export function GoldLearning({ paper }: { paper: Paper }) {
           ))}
         </ul>
       )}
-      <Groups groups={paper.groups} />
+      {closed.length > 0 && (
+        <details className="group">
+          <summary className="cursor-pointer list-none text-xs text-accent">
+            <span className="group-open:hidden">Show results by setup and time</span>
+            <span className="hidden group-open:inline">Hide results by setup and time</span>
+          </summary>
+          <div className="mt-3">
+            <Groups groups={paper.groups} />
+          </div>
+        </details>
+      )}
     </div>
   );
 }
@@ -153,7 +191,7 @@ function Groups({ groups }: { groups: Paper["groups"] }) {
                 .sort((a, b) => b[1].pnl - a[1].pnl)
                 .map(([name, g]) => (
                   <tr key={name} className="border-t border-line">
-                    <td className="py-1 pr-2">{k === "with_trend" ? (name === "true" ? "Yes" : "No") : name}</td>
+                    <td className="py-1 pr-2">{k === "with_trend" ? (name.toLowerCase() === "true" ? "Yes" : "No") : name}</td>
                     <td className="py-1 text-right text-muted">{g.n}</td>
                     <td className="py-1 text-right text-muted">{Math.round(g.win * 100)}%</td>
                     <td className={`py-1 text-right ${tone(g.pnl)}`}>{usd(g.pnl)}</td>

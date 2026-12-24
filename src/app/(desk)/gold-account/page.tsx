@@ -34,6 +34,9 @@ async function GoldAccount() {
         <GoldMt5 mt5={mt5} now={now} />
         <GoldPaper paper={paper} price={state?.price ?? null} />
       </div>
+      <Panel title="What the desk has learned">
+        <GoldLearning paper={paper} />
+      </Panel>
       <Panel title="How it works">
         <div className="divide-y divide-line">
           <More title="The two accounts">
@@ -53,9 +56,8 @@ async function GoldAccount() {
             </p>
             <p>Past the first target the stop moves to entry, past the second to the first target. A trade still open at its time limit is closed: 4 hours for 5-minute, 12 hours for 15-minute, 48 hours for 1-hour.</p>
           </More>
-          <More title="What the paper account has learned">
-            <p>Each closed trade gets a lesson, rewritten by a Claude review every weekday at 07:12 IST, which may also add or remove one learned rule a week.</p>
-            <GoldLearning paper={paper} />
+          <More title="How it learns">
+            <p>Each closed paper trade gets a lesson, rewritten by a Claude review every weekday at 07:12 IST, which may also add or remove one learned rule a week. Demo trades follow the same signals, so they share these lessons.</p>
           </More>
         </div>
       </Panel>
