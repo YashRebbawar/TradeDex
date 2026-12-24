@@ -6,10 +6,12 @@ import { supabaseBrowser, supabaseBrowserConfigured } from "@/lib/supabase/brows
 
 const TABLES = ["trades", "orders", "alerts", "worker_state", "watchdog_events"];
 const MIN_GAP_MS = 3_000;
+const FALLBACK_MS = 60_000;
 
 /**
  * Keeps a page current: when the worker writes a fill, a trade, an order or an alert,
  * Supabase Realtime tells the browser and the page reloads its data (no full page load).
+ * A visible tab also reloads its data once a minute, in case the live connection dropped without saying so.
  */
 export function LiveRefresh({ tables = TABLES }: { tables?: string[] }) {
   const router = useRouter();
@@ -32,16 +34,33 @@ export function LiveRefresh({ tables = TABLES }: { tables?: string[] }) {
         router.refresh();
       }, wait);
     };
-    let channel = db.channel(`desk-${key}`);
-    for (const table of key.split(",")) channel = channel.on("postgres_changes", { event: "*", schema: "public", table }, refresh);
-    channel.subscribe((status: string) => setState(status === "SUBSCRIBED" ? "live" : status === "CLOSED" ? "off" : "connecting"));
+    let stopped = false;
+    let channel: ReturnType<typeof db.channel> | null = null;
+    const start = async () => {
+      // The session loads from the cookie asynchronously. A channel that joins before it does is anonymous for good,
+      // and row-level security then hides every change from it while it still reports "subscribed".
+      await db.realtime.setAuth();
+      if (stopped) return;
+      let c = db.channel(`desk-${key}`);
+      for (const table of key.split(",")) c = c.on("postgres_changes", { event: "*", schema: "public", table }, refresh);
+      channel = c;
+      c.subscribe((status: string) => {
+        if (stopped) return;
+        setState(status === "SUBSCRIBED" ? "live" : status === "CLOSED" ? "off" : "connecting");
+        if (status === "SUBSCRIBED") refresh(); // what changed while it was connecting or reconnecting
+      });
+    };
+    void start();
     // Catch up after the tab was hidden, when changes may have been missed.
     const onVisible = () => document.visibilityState === "visible" && refresh();
     document.addEventListener("visibilitychange", onVisible);
+    const fallback = setInterval(onVisible, FALLBACK_MS);
     return () => {
+      stopped = true;
+      clearInterval(fallback);
       document.removeEventListener("visibilitychange", onVisible);
       if (timer.current) clearTimeout(timer.current);
-      void db.removeChannel(channel);
+      if (channel) void db.removeChannel(channel);
     };
   }, [router, key]);
 
