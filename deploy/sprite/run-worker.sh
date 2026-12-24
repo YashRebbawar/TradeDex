@@ -21,6 +21,7 @@ PY
   ) && [ -n "$DESK_USER_ID" ] && break
   echo "no Supabase user with the sign-in email yet (or the database is unreachable); retrying in a minute"
   sleep 60
+  exec bash "$HOME/desk/deploy/sprite/run-worker.sh"  # start over, so a corrected email or database string is read
 done
 export DESK_USER_ID
 exec "$HOME/venv/bin/python" -m desk_worker.main
