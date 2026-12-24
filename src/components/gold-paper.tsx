@@ -1,4 +1,5 @@
 import type { Paper, PaperTrade } from "@/lib/data/gold";
+import { TRADES_FOR_A_RULE, nearestRule, patternOf, patterns } from "@/lib/gold-lessons";
 import { Empty, Panel } from "@/components/ui";
 import { Headline, SubHead, TradeRow, ist, tone, usd } from "@/components/gold-account-ui";
 
@@ -87,12 +88,18 @@ function ClosedList({ trades }: { trades: PaperTrade[] }) {
               <TradeRow side={t.side} frame={t.timeframe} title={t.setup} detail={`${RESULT[t.result ?? "open"]} · ${ist(t.openedAt)} IST`} money={usd(t.pnlUsd ?? 0)} moneyClass={tone(t.pnlUsd)} />
             </summary>
             <div className="mb-2 grid gap-1.5 rounded-lg bg-panel-2/60 p-3 text-sm">
-              {t.wentWell && <Lesson label="Went well" text={t.wentWell} className="text-gain" />}
-              {t.wentWrong && <Lesson label="Went wrong" text={t.wentWrong} className="text-loss" />}
-              {t.learned && <Lesson label="Learned" text={t.learned} className="text-accent" />}
+              {t.lessonBy === "claude" ? (
+                <>
+                  {t.wentWell && <Lesson label="Went well" text={t.wentWell} className="text-gain" />}
+                  {t.wentWrong && <Lesson label="Went wrong" text={t.wentWrong} className="text-loss" />}
+                  {t.learned && <Lesson label="Learned" text={t.learned} className="text-accent" />}
+                </>
+              ) : (
+                <Lesson label={patternOf(t).title} text={patternOf(t).meaning} className={patternOf(t).good ? "text-gain" : "text-loss"} />
+              )}
               <p className="num text-xs text-muted">
                 Entry {t.entry.toFixed(2)} · {t.minutes ?? "–"} min · {t.r !== null ? `${t.r > 0 ? "+" : ""}${t.r.toFixed(2)}R` : "–"} · lesson by{" "}
-                {t.lessonBy === "claude" ? "the daily Claude review" : "rules, until the daily review"}
+                {t.lessonBy === "claude" ? "the daily Claude review" : "the desk"}
               </p>
             </div>
           </details>
@@ -111,61 +118,71 @@ function Lesson({ label, text, className }: { label: string; text: string; class
   );
 }
 
-/** The newest lessons in plain sight. Trades that taught the same thing share one line. */
-function LatestLessons({ trades }: { trades: PaperTrade[] }) {
-  const byText = new Map<string, PaperTrade[]>();
-  for (const t of trades) if (t.learned) byText.set(t.learned, [...(byText.get(t.learned) ?? []), t]);
-  const items = [...byText].slice(0, 5);
-  if (!items.length) return <Empty>No lessons yet. Each paper trade gets one shortly after it closes.</Empty>;
-  return (
-    <ul className="divide-y divide-line">
-      {items.map(([text, from]) => {
-        const pnl = from.reduce((a, t) => a + (t.pnlUsd ?? 0), 0);
-        return (
-          <li key={text} className="grid gap-1 py-3 text-sm first:pt-0">
-            <p>{text}</p>
-            {from[0].wentWrong && <p className="text-muted">{from.length > 1 ? "Latest: " : ""}{from[0].wentWrong}</p>}
-            <p className="text-xs text-muted">
-              {[...new Set(from.map((t) => t.setup))].join(", ")} · {from.length} trade{from.length === 1 ? "" : "s"} ·{" "}
-              <span className={`num ${tone(pnl)}`}>{usd(pnl)}</span>
-            </p>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-/** What the paper account has learned: the latest lessons, the rules the daily review added, and results by group. */
+/** What the paper account has learned, in plain words: the score, what keeps happening, and how close the first rule is. */
 export function GoldLearning({ paper }: { paper: Paper }) {
-  const closed = paper.trades.filter((t) => t.status === "closed");
+  const closed = paper.trades.filter((t) => t.status === "closed" && t.pnlUsd !== null);
+  if (!closed.length) return <Empty>Nothing learned yet. Lessons appear here after the first paper trade closes.</Empty>;
+  const pnl = closed.reduce((a, t) => a + (t.pnlUsd ?? 0), 0);
+  const wins = closed.filter((t) => (t.pnlUsd ?? 0) > 0).length;
+  const next = nearestRule(paper.groups);
+  const rules = paper.changes.filter((c) => c.status === "active");
   return (
-    <div className="grid gap-4">
-      <LatestLessons trades={closed} />
-      <SubHead>Rules added from these lessons</SubHead>
-      {paper.changes.length === 0 ? (
-        <p className="text-sm text-muted">No learned rules yet. The daily Claude review adds at most one a week, and only after 30 or more trades in a losing group.</p>
-      ) : (
-        <ul className="grid gap-1 text-sm">
-          {paper.changes.map((c) => (
-            <li key={c.id} className={c.status === "reverted" ? "text-muted line-through" : ""}>
-              <span className="num text-xs text-muted">{ist(c.madeAt)} </span>
-              {c.reason}
+    <div className="grid gap-5">
+      <p>
+        {closed.length} trade{closed.length === 1 ? "" : "s"}: {wins} won, {closed.length - wins} lost. Total <span className={`num font-semibold ${tone(pnl)}`}>{usd(pnl)}</span>.
+        {closed.length < TRADES_FOR_A_RULE && <span className="text-muted"> Too early to judge.</span>}
+      </p>
+
+      <div className="grid gap-2">
+        <SubHead>What happened in these trades</SubHead>
+        <ul className="grid gap-2 lg:grid-cols-2">
+          {patterns(closed).map(({ pattern, n, pnl: p }) => (
+            <li key={pattern.key} className="flex items-start gap-3 rounded-xl bg-panel-2/60 p-3">
+              <span className={`num w-9 shrink-0 text-center text-xl font-semibold ${pattern.good ? "text-gain" : "text-loss"}`}>{n}×</span>
+              <div className="min-w-0 flex-1 text-sm">
+                <p className="font-medium">{pattern.title}</p>
+                <p className="text-muted">{pattern.meaning}</p>
+              </div>
+              <span className={`num shrink-0 text-sm font-medium ${tone(p)}`}>{usd(p)}</span>
             </li>
           ))}
         </ul>
-      )}
-      {closed.length > 0 && (
-        <details className="group">
-          <summary className="cursor-pointer list-none text-xs text-accent">
-            <span className="group-open:hidden">Show results by setup and time</span>
-            <span className="hidden group-open:inline">Hide results by setup and time</span>
-          </summary>
-          <div className="mt-3">
-            <Groups groups={paper.groups} />
+      </div>
+
+      <div className="grid gap-2 text-sm">
+        <SubHead>What the desk changed</SubHead>
+        {rules.length > 0 ? (
+          <ul className="grid gap-1">
+            {rules.map((c) => (
+              <li key={c.id}>
+                {c.reason} <span className="num text-xs text-muted">{ist(c.madeAt)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>Nothing yet. It waits for {TRADES_FOR_A_RULE} trades of one kind, so it does not react to bad luck.</p>
+        )}
+        {next && next.n < TRADES_FOR_A_RULE && (
+          <div className="grid gap-1.5">
+            <div className="h-1.5 overflow-hidden rounded-full bg-panel-2" aria-hidden>
+              <div className="h-full rounded-full bg-accent" style={{ width: `${(next.n / TRADES_FOR_A_RULE) * 100}%` }} />
+            </div>
+            <p className="text-xs text-muted">
+              Closest: {next.name}, <span className="num">{next.n} of {TRADES_FOR_A_RULE}</span> trades
+            </p>
           </div>
-        </details>
-      )}
+        )}
+      </div>
+
+      <details className="group">
+        <summary className="cursor-pointer list-none text-xs text-accent">
+          <span className="group-open:hidden">Show results by setup and time</span>
+          <span className="hidden group-open:inline">Hide results by setup and time</span>
+        </summary>
+        <div className="mt-3">
+          <Groups groups={paper.groups} />
+        </div>
+      </details>
     </div>
   );
 }
