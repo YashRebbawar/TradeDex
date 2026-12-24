@@ -7,7 +7,8 @@ import { GoldCapForm } from "@/components/gold-cap";
 import { GoldLivePrice } from "@/components/gold-live";
 import { GoldFramesForm } from "@/components/gold-frames";
 import { GOLD_FRAME, istMinutes, windowText, type GoldWindow } from "@/lib/gold-frames";
-import { GOLD_FREE_DAILY, GOLD_LADDER, getGold, type GoldSignal, type GoldState } from "@/lib/data/gold";
+import { GOLD_FREE_DAILY, GOLD_LADDER, getGold, getMt5Trades, type GoldSignal, type GoldState, type Mt5Trade } from "@/lib/data/gold";
+import { mt5Result } from "@/lib/gold-mt5";
 import { IST, NY, nyClockTime } from "@/lib/market-clock";
 import { listMacroEvents, getFeeds, type Feed } from "@/lib/data/calendars";
 import { blockWindow, type MacroEvent } from "@/lib/calendar";
@@ -47,7 +48,7 @@ export default function GoldPage() {
   return (
     <>
       <PageHeader title="Gold signals">
-        <LiveRefresh tables={["gold_state", "gold_signals"]} />
+        <LiveRefresh tables={["gold_state", "gold_signals", "gold_mt5_trades"]} />
       </PageHeader>
       <Suspense fallback={<LoadingBlock />}>
         <GoldContent />
@@ -59,8 +60,9 @@ export default function GoldPage() {
 async function GoldContent() {
   await connection();
   const now = new Date();
-  const [{ state, signals, demo }, releases, feeds] = await Promise.all([
+  const [{ state, signals, demo }, mt5, releases, feeds] = await Promise.all([
     getGold(now),
+    getMt5Trades(now).catch(() => []),
     listMacroEvents(now).catch(() => null),
     getFeeds().catch(() => null),
   ]);
@@ -70,7 +72,7 @@ async function GoldContent() {
       {demo && <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">Demo data, made up. Prices and signals here are samples.</p>}
       {!state || !state.readAt ? <NotStarted state={state} /> : <Now state={state} now={now} />}
       {open.map((s) => (
-        <SignalCard key={s.id} s={s} />
+        <SignalCard key={s.id} s={s} mt5={mt5Result(s, mt5, now)} />
       ))}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.2fr_1fr] [&>*]:min-w-0">
         {state?.readAt ? <Gates state={state} /> : <span className="hidden lg:block" />}
@@ -78,7 +80,7 @@ async function GoldContent() {
       </div>
       {state && <Timeframes state={state} now={now} />}
       <Releases events={releases} feed={feeds?.macro ?? null} now={now} />
-      <History signals={signals} />
+      <History signals={signals} mt5={mt5} now={now} />
       <p className="text-xs text-muted">
         A signal is a fixed reading of the skill&apos;s rules, not a forecast. With a 5-point stop and about {COST} points of spread and slippage, most of the
         time the right answer is no trade. Signals stop around the releases listed above; paper trade until the history shows an edge.
@@ -186,7 +188,7 @@ function Ladder({ price, support, resistance }: { price: number | null; support:
   );
 }
 
-function SignalCard({ s }: { s: GoldSignal }) {
+function SignalCard({ s, mt5 }: { s: GoldSignal; mt5: ReturnType<typeof mt5Result> }) {
   const buy = s.side === "buy";
   const ladder = s.tp3 !== null;
   const pts = (r: number) => (r * s.risk).toFixed(1);
@@ -214,6 +216,11 @@ function SignalCard({ s }: { s: GoldSignal }) {
           {GOLD_FRAME[s.timeframe].label} chart, {s.confidence.toLowerCase()} confidence, candle of {istTime(s.candleAt)} IST
         </p>
       </div>
+      {mt5 && (
+        <p className={`mt-3 rounded-lg px-3 py-2 text-sm ${mt5.traded ? "bg-gain/10" : "bg-warn/10"}`}>
+          <span className={`font-medium ${mt5.traded ? "text-gain" : "text-warn"}`}>{mt5.traded ? "Traded on MT5 demo" : "Not traded on MT5 demo"}:</span> {mt5.text}
+        </p>
+      )}
       <dl className={`mt-4 grid grid-cols-2 gap-3 ${ladder ? "md:grid-cols-5" : "md:grid-cols-4"}`}>
         {levels.map((l) => (
           <div key={l.label} className="rounded-xl bg-panel-2/60 px-3 py-2.5">
@@ -310,7 +317,16 @@ function Credits({ state, now }: { state: GoldState | null; now: Date }) {
   );
 }
 
-function History({ signals }: { signals: GoldSignal[] }) {
+function Mt5Cell({ r }: { r: ReturnType<typeof mt5Result> }) {
+  if (!r) return <td className="px-2 py-2 text-muted">–</td>;
+  return (
+    <td className="min-w-[200px] px-2 py-2 text-xs">
+      {r.traded ? r.text : <><span className="font-medium text-warn">Not traded.</span> <span className="text-muted">{r.text}</span></>}
+    </td>
+  );
+}
+
+function History({ signals, mt5, now }: { signals: GoldSignal[]; mt5: Mt5Trade[]; now: Date }) {
   const settled = signals.filter((s) => s.outcome !== "open" && rOf(s) !== null);
   const wins = settled.filter((s) => (rOf(s) ?? 0) > 0).length;
   const net = settled.reduce((a, s) => a + (rOf(s) ?? 0) * s.risk - COST, 0);
@@ -323,7 +339,7 @@ function History({ signals }: { signals: GoldSignal[] }) {
         <Empty>No signals yet. Most 5-minute closes end in no trade; when one matches, it appears here and on your phone if push is on in Alerts.</Empty>
       ) : (
         <div className="-mx-2 overflow-x-auto">
-          <table className="w-full min-w-[720px] text-sm">
+          <table className="w-full min-w-[900px] text-sm">
             <thead className="text-left text-xs text-muted">
               <tr>
                 <th className="px-2 py-2 font-normal">When (IST)</th>
@@ -334,6 +350,7 @@ function History({ signals }: { signals: GoldSignal[] }) {
                 <th className="px-2 py-2 text-right font-normal">Targets</th>
                 <th className="px-2 py-2 font-normal">Confidence</th>
                 <th className="px-2 py-2 font-normal">Result</th>
+                <th className="px-2 py-2 font-normal">MT5 demo</th>
               </tr>
             </thead>
             <tbody>
@@ -352,6 +369,7 @@ function History({ signals }: { signals: GoldSignal[] }) {
                     {OUTCOME[s.outcome].label}
                     {s.outcome !== "open" && rOf(s) !== null ? <span className="num text-muted">, {fmtR(rOf(s)!)}</span> : null}
                   </td>
+                  <Mt5Cell r={mt5Result(s, mt5, now)} />
                 </tr>
               ))}
             </tbody>

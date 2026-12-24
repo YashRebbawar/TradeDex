@@ -174,6 +174,18 @@ def due(now: datetime, last: datetime | None, minutes: int) -> bool:
     return last is None or last < close + SETTLE
 
 
+def settle_wait(now: datetime) -> float | None:
+    """Seconds until the 5-minute candle that has just closed may be read, or None when none closed in the last SETTLE.
+    The worker wakes on the minute, so without this it would read each candle a full minute late."""
+    since = now - floor_to(now, 5)
+    return (SETTLE - since).total_seconds() if since < SETTLE else None
+
+
+def is_current(candles: list[Candle], minutes: int, now: datetime) -> bool:
+    """The newest candle is the one that has just closed, not the one before it."""
+    return bool(candles) and candles[-1].at + timedelta(minutes=minutes) >= floor_to(now, minutes)
+
+
 class TwelveData:
     def __init__(self, key: str):
         self.key = key

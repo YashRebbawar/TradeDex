@@ -77,7 +77,7 @@ def plan(sig: dict, sym: dict, now: datetime) -> tuple[dict | None, str]:
         return None, f"Spread was ${spread:.2f}, above the ${MAX_SPREAD:.2f} limit."
     run = (price - sig["entry"]) if buy else (sig["entry"] - price)
     if run > MAX_RUN * risk:
-        return None, f"Price had already run {run:.2f} past the entry (limit {MAX_RUN * risk:.2f})."
+        return None, f"Price had already moved ${run:.2f} past the planned entry (limit ${MAX_RUN * risk:.2f}), so it was too late to enter."
     if (buy and price <= sig["stop"]) or (not buy and price >= sig["stop"]):
         return None, "Price was already at the stop."
     gap = float(sym.get("stops_level") or 0) * float(sym.get("point") or 0.01)

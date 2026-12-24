@@ -207,6 +207,7 @@ class GoldJob:
         self.last5: datetime | None = None
         self.last15: datetime | None = None
         self.last1h: datetime | None = None
+        self.waited: datetime | None = None  # the 5-minute close whose candle was not out yet at the first read
         self.frames: dict = {}
         self.contexts: dict = {}
 
@@ -305,7 +306,15 @@ def run_gold(db: DeskDB, job: GoldJob, notifier: Notifier, now: datetime, macro:
             credits.exhausted_until = goldmod.next_reset(now)
     except Exception as e:  # network trouble: try again at the next close
         error = f"{type(e).__name__}: {e}"[:300]
-    if error:
+    close = goldmod.floor_to(now, 5)
+    late = not error and job.waited != close and not (
+        goldmod.is_current(job.c5, 5, now) and (not fresh15 or goldmod.is_current(job.c15, 15, now)))
+    if error or late:  # read again on the next pass, the 15-minute candles too, or their signal would be lost
+        job.last5 = None
+        if fresh15:
+            job.last15 = None
+        if late:  # only once per close: in a thin market the candle may never come
+            job.waited = close
         db.save_gold_state(now, credits, None, error, step)
         db.commit()
         return None
@@ -344,6 +353,23 @@ def run_gold(db: DeskDB, job: GoldJob, notifier: Notifier, now: datetime, macro:
         db.drop_push(gone)
         db.commit()
     return reading.state
+
+
+def gold_pass(db: DeskDB, gold: GoldJob, notifier: Notifier, bridge, now: datetime, macro: eventsmod.Macro | None) -> None:
+    """Reads a candle as soon as it has settled, about 20 seconds after its close, and places a new signal at once."""
+    try:
+        state = run_gold(db, gold, notifier, now, macro)
+    except Exception:
+        db.rollback()
+        log.exception("gold failed")
+        return
+    if state is not None and bridge is not None:
+        try:
+            log.info(mt5mod.run(db, bridge, now))
+        except Exception:
+            db.rollback()
+            log.exception("mt5 failed")
+    db.commit()
 
 
 def _open_paper(db: DeskDB, signal_id, sig: dict, ctx: dict, now: datetime, macro: eventsmod.Macro | None) -> None:
@@ -715,6 +741,11 @@ def main() -> int:
                 return 0
             # End the read transaction before sleeping: an open one blocks schema changes in Supabase.
             db.commit()
+            if gold and active(now) and goldmod.gold_open(now) and now.minute % 5 == 0:
+                wait = goldmod.settle_wait(datetime.now(timezone.utc))
+                if wait is not None:
+                    clock.sleep(wait)
+                gold_pass(db, gold, notifier, bridge, datetime.now(timezone.utc), calendars.macro)
             clock.sleep(60 - datetime.now().second)
     finally:
         db.close()

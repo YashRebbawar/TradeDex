@@ -91,24 +91,46 @@ export function GoldMt5({ mt5, now }: { mt5: Mt5; now: Date }) {
           </div>
 
           {skipped.length > 0 && (
-            <details className="group text-sm">
-              <summary className="cursor-pointer list-none text-xs text-accent">
-                <span className="group-open:hidden">{skipped.length} signal{skipped.length === 1 ? "" : "s"} not placed · show why</span>
-                <span className="hidden group-open:inline">Hide signals not placed</span>
-              </summary>
-              <ul className="mt-2 grid gap-1.5">
-                {skipped.slice(0, 20).map((t) => (
-                  <li key={t.id} className="text-xs">
-                    <span className="num text-muted">{ist(t.createdAt)}</span>{" "}
-                    <span className={t.status === "failed" ? "text-loss" : ""}>{t.note || (t.status === "failed" ? "Order refused" : "Skipped")}</span>
-                  </li>
-                ))}
-              </ul>
-            </details>
+            <div>
+              <SubHead>Missed trades and why</SubHead>
+              <MissedList trades={skipped.slice(0, 3)} />
+              {skipped.length > 3 && (
+                <details className="group">
+                  <summary className="cursor-pointer list-none py-2 text-xs text-accent">
+                    <span className="group-open:hidden">Show {Math.min(skipped.length, 20) - 3} older</span>
+                    <span className="hidden group-open:inline">Hide older</span>
+                  </summary>
+                  <MissedList trades={skipped.slice(3, 20)} />
+                </details>
+              )}
+            </div>
           )}
         </div>
       )}
     </Panel>
+  );
+}
+
+function MissedList({ trades }: { trades: Mt5Trade[] }) {
+  return (
+    <div className="divide-y divide-line">
+      {trades.map((t) => (
+        <TradeRow
+          key={t.id}
+          side={t.side}
+          frame={t.timeframe}
+          title={`at ${t.wanted.toFixed(2)}`}
+          detail={
+            <>
+              <span className="block text-ink">{t.note || (t.status === "failed" ? "MT5 refused the order." : "No reason was recorded.")}</span>
+              {ist(t.createdAt)} IST
+            </>
+          }
+          money={t.status === "failed" ? "Refused" : "Missed"}
+          moneyClass="text-xs text-warn"
+        />
+      ))}
+    </div>
   );
 }
 

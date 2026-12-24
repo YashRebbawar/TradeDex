@@ -19,7 +19,7 @@ def test_plan_skips_old_signals_wide_spread_and_runaway_price():
     order, why = mt5.plan(SIG, {**SYM, "ask": 2651.20}, NOW)
     assert order is None and "Spread" in why
     order, why = mt5.plan(SIG, {**SYM, "bid": 2651.0, "ask": 2651.2}, NOW)  # 1.2 past entry, limit 0.9
-    assert order is None and "run" in why
+    assert order is None and "moved $1.20" in why
     sell = {**SIG, "side": "sell", "stop": 2653.0, "tp1": 2647.0, "tp2": 2644.0, "tp3": 2641.0}
     assert mt5.plan(sell, SYM, NOW)[0]["sl"] == 2653.0  # sells at the bid, 0.10 better than the entry
     assert mt5.plan(SIG, {**SYM, "stops_level": 400}, NOW)[0] is None  # broker needs 4.00 to the stop

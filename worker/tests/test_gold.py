@@ -29,6 +29,58 @@ def test_due_waits_for_the_close_to_settle():
     assert gold.due(at("2026-12-16 15:15:30"), None, 15)
 
 
+def test_a_candle_is_read_20_seconds_after_its_close():
+    assert gold.settle_wait(at("2026-12-16 15:05:02")) == 18
+    assert gold.settle_wait(at("2026-12-16 15:05:20")) is None
+    assert gold.settle_wait(at("2026-12-16 15:07:00")) is None
+
+
+class SlowApi:
+    """Answers like Twelve Data: the 15:00 candle appears only from the second 5-minute read on."""
+    def __init__(self):
+        self.asked = []
+
+    def candles(self, interval, count, now):
+        self.asked.append(interval)
+        if interval == "15min":
+            last = at("2026-12-16 14:45:00")
+        else:
+            last = at("2026-12-16 14:55:00" if self.asked.count("5min") == 1 else "2026-12-16 15:00:00")
+        return [Candle(last, 1.0, 1.0, 1.0, 1.0)]
+
+
+class Reached(Exception):
+    """The candles were accepted and the reading began."""
+
+
+class CandleDB:
+    def __init__(self):
+        self.errors = []
+
+    def gold_credits(self, day, cap):
+        return {"day": day, "used": 0, "cap": cap, "exhausted_until": None}
+
+    def save_gold_state(self, now, credits, reading, error, step):
+        self.errors.append(error)
+
+    def commit(self):
+        pass
+
+    def gold_windows(self):
+        raise Reached
+
+
+def test_a_candle_that_is_not_out_yet_is_read_again():
+    from desk_worker import main
+    db, job = CandleDB(), main.GoldJob("k")
+    job.api = SlowApi()
+    assert main.run_gold(db, job, None, at("2026-12-16 15:05:20")) is None
+    assert db.errors == [None] and job.last5 is None and job.last15 is None
+    with pytest.raises(Reached):
+        main.run_gold(db, job, None, at("2026-12-16 15:06:00"))
+    assert job.api.asked == ["15min", "5min", "15min", "5min"]  # the 15-minute signal is not lost either
+
+
 def test_credits_roll_and_pace():
     c = Credits(date(2026, 12, 15), 700, 500)
     c.roll(at("2026-12-16 10:00"))

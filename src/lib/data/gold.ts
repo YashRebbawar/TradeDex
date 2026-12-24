@@ -342,6 +342,8 @@ export type Mt5Status = {
 };
 export type Mt5Trade = {
   id: string;
+  /** The gold signal it came from. */
+  signalId?: string;
   timeframe?: GoldTimeframe;
   createdAt: string;
   status: "open" | "closed" | "skipped" | "failed";
@@ -366,7 +368,7 @@ let demoMt5On = false;
 
 function mt5FromRow(r: Row): Mt5Trade {
   return {
-    id: String(r.id), timeframe: (r.timeframe as GoldTimeframe) ?? "5min", createdAt: String(r.created_at), status: r.status as Mt5Trade["status"], note: String(r.note ?? ""),
+    id: String(r.id), signalId: String(r.signal_id), timeframe: (r.timeframe as GoldTimeframe) ?? "5min", createdAt: String(r.created_at), status: r.status as Mt5Trade["status"], note: String(r.note ?? ""),
     side: r.side as Mt5Trade["side"], lots: num(r.lots), wanted: Number(r.wanted), entry: num(r.entry), spread: num(r.spread),
     sl: num(r.sl), tp: num(r.tp), stage: Number(r.stage ?? 0), openedAt: (r.opened_at as string) ?? null, closedAt: (r.closed_at as string) ?? null,
     exit: num(r.exit), profit: num(r.profit), closedBy: (r.closed_by as Mt5Trade["closedBy"]) ?? null,
@@ -381,9 +383,9 @@ function demoMt5(now: Date): Mt5 {
     closing: false,
     status: { at: now.toISOString(), connected: true, demo: true, company: "Sample Broker Ltd", server: "Sample-MT5Trial", login: 12345678, currency: "USD", balance: 104.18, equity: 103.9, symbol: "XAUUSDm", bid: 3662.1, ask: 3662.3, error: null, paused: null },
     trades: [
-      { ...base, id: "m0", createdAt: t(0.5), status: "open", side: "sell", wanted: 3662.4, entry: 3662.2, spread: 0.2, sl: 3667.4, tp: 3647.4, openedAt: t(0.5) },
+      { ...base, id: "m0", signalId: "demo-gold-0", createdAt: t(0.5), status: "open", side: "sell", wanted: 3662.4, entry: 3662.2, spread: 0.2, sl: 3667.4, tp: 3647.4, openedAt: t(0.5) },
       { ...base, id: "m1", createdAt: t(5), status: "closed", side: "sell", wanted: 3671.1, entry: 3670.9, spread: 0.24, stage: 2, openedAt: t(5), closedAt: t(4.2), exit: 3665.2, profit: 5.7, closedBy: "stop", note: "Hit the stop." },
-      { ...base, id: "m2", createdAt: t(26), status: "skipped", side: "buy", wanted: 3684, entry: null, spread: null, openedAt: null, note: "Spread was $0.95, above the $0.80 limit." },
+      { ...base, id: "m2", signalId: "demo-gold-2", createdAt: t(26), status: "skipped", side: "buy", wanted: 3684, entry: null, spread: null, openedAt: null, note: "Spread was $0.95, above the $0.80 limit." },
     ],
   };
 }
@@ -403,6 +405,15 @@ export async function getMt5(now: Date): Promise<Mt5> {
     status: await liveMt5Status((state.data?.mt5_status as Mt5Status | null) ?? null, now),
     trades: (trades.data ?? []).map(mt5FromRow),
   };
+}
+
+/** What MT5 did with each signal, newest first, without asking the bridge for a live balance. */
+export async function getMt5Trades(now: Date): Promise<Mt5Trade[]> {
+  if (isDemo()) return demoMt5(now).trades;
+  const db = await supabaseServer();
+  const { data, error } = await db.from("gold_mt5_trades").select("*").order("created_at", { ascending: false }).limit(100);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map(mt5FromRow);
 }
 
 /** Balance and equity straight from the MT5 bridge on this machine, so the page matches the broker's app;
