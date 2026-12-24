@@ -11,6 +11,7 @@ The worker notices the file changed and restarts itself to use them.
 
 from __future__ import annotations
 
+import hmac
 import html
 import os
 import re
@@ -21,6 +22,9 @@ from urllib.parse import parse_qs
 
 CONFIG = Path.home() / "desk-config"
 SECRETS = CONFIG / "secrets.env"
+# On a server with a public address (not a Sprite, whose URL only its owner opens), the installer writes a one-time
+# code here and prints it in the terminal: the form then saves nothing without it.
+CODE = CONFIG / "setup-code"
 
 FIELDS = [
     # name, label, required, pattern, hint, secret
@@ -57,6 +61,9 @@ def fields() -> list:
 def page(error: str = "", values: dict | None = None) -> bytes:
     values = values or {}
     rows = []
+    if CODE.exists():
+        rows.append('<label><b>Setup code</b><input name="SETUP_CODE" type="password" autocomplete="off" spellcheck="false" required>'
+                    "<small>Printed in the server's terminal by the installer. Without it nothing is saved.</small></label>")
     for name, label, required, _p, hint, secret in fields():
         value = "" if secret else html.escape(values.get(name, ""))
         rows.append(
@@ -71,7 +78,7 @@ def page(error: str = "", values: dict | None = None) -> bytes:
 label{{display:grid;gap:4px;margin:14px 0}}input{{padding:8px;border-radius:6px;border:1px solid #333;background:#15181d;color:inherit;font:14px ui-monospace,monospace}}
 small{{color:#8b929c}}button{{padding:10px 16px;border:0;border-radius:6px;background:#5b9cff;font-weight:600}}.err{{color:#ff6b6b}}</style>
 <h1>Day Trading Desk: {"add optional keys" if ADD else "one-time setup"}</h1>
-<p>These go into a file on this Sprite that only the app and the worker read (mode 600). They are not shown again, not logged,
+<p>These go into a file on this server that only the app and the worker read (mode 600). They are not shown again, not logged,
 and never sent to the browser. {"A blank field keeps the value already saved." if ADD else "Paper keys only: live keys are added after the paper review."}</p>
 {err}<form method="post">{"".join(rows)}<button>Save and start the desk</button></form>""".encode()
 
@@ -97,6 +104,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(page("Too much data."), 413)
             return
         form = {k: v[0].strip() for k, v in parse_qs(self.rfile.read(length).decode()).items()}
+        if CODE.exists() and not hmac.compare_digest(form.pop("SETUP_CODE", "").encode(), CODE.read_text().strip().encode()):
+            self._send(page("The setup code is wrong.", form), 403)
+            return
         for name, label, required, pattern, _h, _s in fields():
             value = form.get(name, "")
             if (required and not value) or (value and not re.match(pattern, value)):
