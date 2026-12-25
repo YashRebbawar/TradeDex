@@ -1,8 +1,9 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { addUserAction, removeUserAction, type UserResult } from "@/app/(desk)/settings/user-actions";
+import { addUserAction, answerSignupAction, removeUserAction, setSignupsAction, type UserResult } from "@/app/(desk)/settings/user-actions";
 import type { Member } from "@/lib/data/members";
+import type { SignupMode } from "@/lib/data/signup";
 
 const STATE: Record<Member["mt5State"], [string, string]> = {
   none: ["MT5 not added yet", "text-muted"],
@@ -14,19 +15,30 @@ const STATE: Record<Member["mt5State"], [string, string]> = {
 };
 
 /** The owner's list of people: add by email, pass the link on, remove. */
-export function UsersPanel({ members }: { members: Member[] }) {
+export function UsersPanel({ members, signups }: { members: Member[]; signups: SignupMode }) {
   const [result, add, adding] = useActionState<UserResult | null, FormData>(addUserAction, null);
   const [copied, setCopied] = useState("");
   const active = members.filter((m) => m.active);
-  const removed = members.filter((m) => !m.active);
+  const removed = members.filter((m) => !m.active && !m.pending);
+  const waiting = members.filter((m) => m.pending);
   return (
     <div className="grid gap-5">
       <p className="max-w-[70ch] text-sm text-muted">
-        People you add see only the gold and Bitcoin pages and trade on their own MT5 demo account. They never see your trades, stock pages or settings.
+        Other people see only the gold and Bitcoin pages and trade on their own MT5 demo account. They never see your trades, stock pages or settings.
       </p>
+      <Signups mode={signups} />
+      {waiting.length > 0 && (
+        <div>
+          <h3 className="text-sm font-medium">Waiting for you</h3>
+          <p className="text-xs text-muted">Emails are not checked. Approve only people you know have signed up.</p>
+          <ul className="mt-2 divide-y divide-line border-y border-line">
+            {waiting.map((m) => <Request key={m.userId} m={m} />)}
+          </ul>
+        </div>
+      )}
       <form action={add} className="flex flex-wrap items-end gap-3">
         <label className="grid min-w-0 flex-1 basis-56 gap-1 text-xs text-muted">
-          Their email
+          Or add someone by email
           <input name="email" type="email" autoComplete="off" required className="text-sm" />
         </label>
         <button disabled={adding} className="rounded-md bg-accent px-4 py-2 text-sm font-semibold text-bg disabled:opacity-50">
@@ -54,6 +66,41 @@ export function UsersPanel({ members }: { members: Member[] }) {
       )}
       {removed.length > 0 && <p className="text-xs text-muted">Removed: {removed.map((m) => m.email).join(", ")}. Add the email again to let them back in.</p>}
     </div>
+  );
+}
+
+function Signups({ mode }: { mode: SignupMode }) {
+  const [message, setMessage] = useState<UserResult | null>(null);
+  const [pending, start] = useTransition();
+  return (
+    <div className="grid gap-1">
+      <label className="grid max-w-sm gap-1 text-xs text-muted">
+        New people who sign up
+        <select key={mode} defaultValue={mode} disabled={pending} className="text-sm"
+          onChange={(e) => { const next = e.target.value; start(async () => setMessage(await setSignupsAction(next))); }}>
+          <option value="ask">Wait for my approval</option>
+          <option value="open">Get in at once, whoever they are</option>
+          <option value="off">Cannot sign up</option>
+        </select>
+      </label>
+      {message && <p role={message.ok ? "status" : "alert"} className={`text-xs ${message.ok ? "text-muted" : "text-loss"}`}>{message.message}</p>}
+    </div>
+  );
+}
+
+function Request({ m }: { m: Member }) {
+  const [message, setMessage] = useState<UserResult | null>(null);
+  const [pending, start] = useTransition();
+  const answer = (yes: boolean) => start(async () => setMessage(await answerSignupAction(m.userId, yes)));
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm">
+      <p className="min-w-0 truncate font-medium">{m.email}</p>
+      <div className="flex gap-2">
+        <button type="button" disabled={pending} onClick={() => answer(true)} className="rounded-md border border-line px-3 py-1.5 text-xs hover:bg-panel-2 disabled:opacity-50">Approve</button>
+        <button type="button" disabled={pending} onClick={() => answer(false)} className="rounded-md px-3 py-1.5 text-xs text-loss hover:bg-loss/10 disabled:opacity-50">Decline</button>
+      </div>
+      {message && !message.ok && <p role="alert" className="basis-full text-xs text-loss">{message.message}</p>}
+    </li>
   );
 }
 

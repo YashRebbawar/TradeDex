@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { isDemo } from "./data";
 import { supabaseServer } from "./supabase/server";
-import { MEMBER_HOME, roleOf, type Role } from "./access-rules";
+import { roleOf, type Role } from "./access-rules";
 
 export type Access = { userId: string; role: Role };
 
@@ -26,7 +26,7 @@ export const getAccess = cache(async (): Promise<Access | null> => {
 /** At the top of every stock page: the proxy checks the address, but a redirect inside the app can pass it by. */
 export async function ownerOnly(): Promise<void> {
   const access = await getAccess();
-  if (access?.role !== "owner") redirect(access ? MEMBER_HOME : "/login");
+  if (access?.role !== "owner") redirect(access ? "/gold" : "/login");
 }
 
 export const isMember = async () => (await getAccess())?.role === "member";

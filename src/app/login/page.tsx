@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { LoginForm } from "./login-form";
 import { Icon } from "@/components/icons";
@@ -15,7 +16,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
         <Icon name="night" className="size-6" />
       </span>
       <h1 className="text-gradient mt-6 pb-1 font-display text-5xl font-semibold leading-none tracking-tight">Day Trading Desk</h1>
-      <p className="mb-8 mt-3 text-sm text-muted">Private desk. Sign in to continue.</p>
+      <p className="mb-8 mt-3 text-sm text-muted">Sign in to continue.</p>
       <div className="glass spotlight rounded-2xl p-5">
         <Suspense fallback={<div className="h-48" />}>
           {searchParams.then((sp) => (
@@ -23,6 +24,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
           ))}
         </Suspense>
       </div>
+      <p className="mt-5 text-sm text-muted">New here? <Link href="/signup" className="text-accent underline">Create an account</Link></p>
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <SessionStrip />
         <ThemeToggle compact />

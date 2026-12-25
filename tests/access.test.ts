@@ -33,7 +33,7 @@ describe("who may use the desk", () => {
 describe("server actions", () => {
   const files = readdirSync("src/app", { recursive: true, encoding: "utf8" }).filter((f) => /actions\.ts$/.test(f)).map((f) => join("src/app", f));
   const FOR_MEMBERS = ["gold-account/actions.ts", "btc-account/actions.ts", "connect/actions.ts"];
-  const SIGN_IN = ["login/actions.ts", "join/actions.ts", "mfa-actions.ts"];
+  const SIGN_IN = ["login/actions.ts", "join/actions.ts", "signup/actions.ts", "mfa-actions.ts"];
 
   it("lets members call only their own", () => {
     const open = files.filter((f) => readFileSync(f, "utf8").includes("signedInUserId"));

@@ -161,8 +161,10 @@ The Gold account and Bitcoin account pages draw the broker's candles with the de
 
 ## More people, each with their own MT5
 
-The owner adds a person by email under Settings, Users, and passes on the one-time link it shows (Supabase sends no email). They choose a password at `/join`, see only the gold and Bitcoin pages, and enter their own MT5 **demo** account under My MT5. Automatic trading starts switched off for them.
+New people create an account at `/signup`, wait for the owner's yes under Settings, Users (the owner gets a push), and sign in. The first screen asks for their own MT5 **demo** account; saving it also turns on automatic gold and Bitcoin trading, which they can switch off on the account pages. They see only the gold and Bitcoin pages.
 
+- **Sign-ups** can wait for approval (the default), be open to anyone, or be off. Emails are not verified, and at most 10 accounts can be made in 24 hours. Keep sign-ups off in Supabase itself, so this page is the only way in.
+- **Adding someone by email** still works: the owner passes on the one-time link it shows (Supabase sends no email) and they choose a password at `/join`.
 - **Service.** `deploy/azure/add-users-service.sh` adds `desk-users` (`python -m desk_worker.members`). The main worker still makes every signal once; this service copies signals and releases into each member's own rows, runs one MT5 and one bridge per member (`~/.mt5-users/<id>`, ports 18820 to 18899), trades with the same code as the owner's account, and sends their phone alerts. Allow about 900 MB of memory and 4 GB of disk for each person; when memory runs out the next one waits with a message.
 - **Who may do what.** `src/lib/access-rules.ts` names the pages members may open. `currentUserId()` accepts only the owner; `signedInUserId()` also accepts members and is used only for a person's own MT5. Row-level security keeps everyone to their own rows.
 - **Passwords.** MT5 passwords are stored encrypted (AES-256-GCM) with a key only the server has, `~/desk-config/members.key`. If that file is lost, members save their password again.

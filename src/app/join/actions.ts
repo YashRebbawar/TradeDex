@@ -35,5 +35,7 @@ export async function joinAction(prev: JoinState, form: FormData): Promise<JoinS
   }
   const { error } = await db.auth.updateUser({ password });
   if (error) return { message: error.message, verified: true };
+  // Anyone signed in with an earlier password is out.
+  await db.auth.signOut({ scope: "others" });
   redirect("/connect");
 }

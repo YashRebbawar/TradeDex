@@ -89,7 +89,7 @@ def mirror(db: DeskDB, member: str) -> list[dict]:
                 returning id, (xmax = 0) as added, created_at, timeframe, side, entry, stop, tp1, tp2, tp3, outcome""",
             {"m": member, "o": db.user_id}).fetchall()
         new += [{**r, "book": book} for r in rows if r["added"] and r["outcome"] == "open"]
-    for book, cols, extra in (("gold", GOLD_STATE, ""), ("btc", BTC_STATE, ", mt5_on")):  # trading starts switched off
+    for book, cols, extra in (("gold", GOLD_STATE, ""), ("btc", BTC_STATE, ", mt5_on")):  # off, unless connecting MT5 made the row first
         names = cols.split(", ")
         db.conn.execute(
             f"""insert into {book}_state (user_id, {cols}{extra})
@@ -268,7 +268,26 @@ class Desk:
         self.passed[uid] = now
         self.say(m, "running")
 
+    def tell_owner(self) -> None:
+        """A push to the owner for each person who signed up themselves."""
+        rows = self.db.conn.execute(
+            "update members set told_owner = true where not told_owner returning email, pending").fetchall()
+        self.db.commit()  # first, so a failing push is not repeated every pass
+        subs = self.db.push_subscriptions() if rows else []
+        for r in rows if subs else []:
+            title = "New user wants to join" if r["pending"] else "New user joined"
+            _, gone = self.notifier.push(subs, title, f"{r['email']}. " + ("Approve or decline in Settings, Users." if r["pending"] else "See Settings, Users."),
+                                         tag="signup", url="/settings")
+            self.db.drop_push(gone)
+        if rows:
+            self.db.commit()
+
     def step(self, now: datetime) -> None:
+        try:
+            self.tell_owner()
+        except Exception:
+            self.db.rollback()
+            log.exception("could not tell the owner about a sign-up")
         members = self.db.conn.execute(
             "select user_id, active, port, mt5_login, mt5_server, mt5_secret, mt5_saved_at from members where user_id <> %s order by created_at",
             (self.db.user_id,)).fetchall()

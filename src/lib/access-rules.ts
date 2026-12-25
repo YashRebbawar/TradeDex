@@ -13,6 +13,10 @@ export async function roleOf(db: SupabaseClient, claims: { sub?: string; email?:
 }
 
 const MEMBER_PATHS = ["/gold", "/gold-account", "/btc", "/btc-account", "/mt5/candles", "/connect"];
-export const MEMBER_HOME = "/gold";
+/** Where the app opens for a member: a new one is asked for their MT5 first. */
+export async function memberHome(db: SupabaseClient, userId: string | undefined): Promise<"/gold" | "/connect"> {
+  const { data } = await db.from("members").select("mt5_saved_at").eq("user_id", userId ?? "").maybeSingle();
+  return data?.mt5_saved_at ? "/gold" : "/connect";
+}
 
 export const memberMayOpen = (path: string) => MEMBER_PATHS.some((p) => path === p || path.startsWith(`${p}/`));

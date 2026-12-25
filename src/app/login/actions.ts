@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { MEMBER_HOME, roleOf } from "@/lib/access-rules";
+import { memberHome, roleOf } from "@/lib/access-rules";
 import { supabaseConfigured, supabaseServer } from "@/lib/supabase/server";
 
 export type LoginState = { message: string; step: "password" | "mfa" };
@@ -15,11 +15,13 @@ export async function signIn(_prev: LoginState, form: FormData): Promise<LoginSt
   const db = await supabaseServer();
   const { error } = await db.auth.signInWithPassword({ email, password });
   if (error) return { message: "Email or password is wrong.", step: "password" };
-  // Only the owner and the people the owner added; sign-ups are also off in Supabase.
+  // Only the owner and active members; sign-ups in Supabase itself are off.
   const { data } = await db.auth.getClaims();
   const role = await roleOf(db, data?.claims);
   if (!role) {
+    const { data: row } = await db.from("members").select("pending").eq("user_id", data?.claims?.sub ?? "").maybeSingle();
     await db.auth.signOut({ scope: "local" });
+    if (row?.pending) return { message: "Your account is waiting for the owner's approval. Try again later.", step: "password" };
     return { message: "Email or password is wrong.", step: "password" };
   }
 
@@ -27,7 +29,7 @@ export async function signIn(_prev: LoginState, form: FormData): Promise<LoginSt
   if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
     return { message: "", step: "mfa" };
   }
-  redirect(role === "member" ? MEMBER_HOME : "/");
+  redirect(role === "member" ? await memberHome(db, data?.claims?.sub) : "/");
 }
 
 export async function verifyTotp(_prev: LoginState, form: FormData): Promise<LoginState> {
@@ -40,5 +42,5 @@ export async function verifyTotp(_prev: LoginState, form: FormData): Promise<Log
   const { error } = await db.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
   if (error) return { message: "That code did not work. Try the next one.", step: "mfa" };
   const { data } = await db.auth.getClaims();
-  redirect((await roleOf(db, data?.claims)) === "member" ? MEMBER_HOME : "/");
+  redirect((await roleOf(db, data?.claims)) === "member" ? await memberHome(db, data?.claims?.sub) : "/");
 }

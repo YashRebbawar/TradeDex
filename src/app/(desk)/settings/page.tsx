@@ -12,7 +12,7 @@ import { TwoStepSignIn } from "@/components/two-step";
 import { twoStepStatus } from "@/lib/data/desk";
 import { deskHealth } from "@/lib/data/health";
 import { UsersPanel } from "@/components/users-panel";
-import { listMembers } from "@/lib/data/members";
+import { listMembers, readSignups } from "@/lib/data/members";
 import { HealthPanel } from "@/components/health-panel";
 import { LiveRefresh } from "@/components/live-refresh";
 
@@ -37,7 +37,7 @@ async function SettingsContent() {
   const gate = liveGate(desk.trades, now);
   const demo = isDemo();
   const keys = { paper: broker("paper") !== null, live: liveKeysSet() };
-  const [twoStep, health, members] = await Promise.all([twoStepStatus(), deskHealth(), listMembers().catch(() => null)]);
+  const [twoStep, health, members, signups] = await Promise.all([twoStepStatus(), deskHealth(), listMembers().catch(() => null), readSignups().catch(() => null)]);
 
   return (
     <div className="grid gap-4">
@@ -46,7 +46,7 @@ async function SettingsContent() {
       </Panel>
 
       <Panel title="Users">
-        {members ? <UsersPanel members={members} /> : <p role="alert" className="text-sm text-loss">The list of users could not be loaded.</p>}
+        {members && signups ? <UsersPanel members={members} signups={signups} /> : <p role="alert" className="text-sm text-loss">The list of users could not be loaded.</p>}
       </Panel>
 
       <Panel title="Broker connection">
