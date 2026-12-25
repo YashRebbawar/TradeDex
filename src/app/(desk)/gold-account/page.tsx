@@ -5,6 +5,8 @@ import { LoadingBlock, PageHeader, Panel } from "@/components/ui";
 import { LiveRefresh } from "@/components/live-refresh";
 import { GoldLearning, GoldPaper } from "@/components/gold-paper";
 import { GoldMt5 } from "@/components/gold-mt5";
+import { Mt5Chart } from "@/components/mt5-chart";
+import { chartTrades } from "@/lib/mt5-trades";
 import { getGold, getMt5, getPaper } from "@/lib/data/gold";
 
 export const metadata: Metadata = { title: "Gold account" };
@@ -34,6 +36,7 @@ async function GoldAccount() {
         <GoldMt5 mt5={mt5} now={now} />
         <GoldPaper paper={paper} price={state?.price ?? null} />
       </div>
+      <Mt5Chart market="gold" trades={chartTrades(mt5.trades)} />
       <Panel title="What the desk has learned">
         <GoldLearning paper={paper} />
       </Panel>

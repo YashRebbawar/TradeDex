@@ -155,6 +155,10 @@ The Bitcoin pages show breakout signals the worker reads from the MT5 broker's o
 
 **Trading.** The same MT5 code as gold, demo accounts only, at 0.01 lot. The Bitcoin account page has the on/off switch and one switch per timeframe; 5-minute and 1-hour start on. Limits: one open trade per timeframe, at most 4% of the balance at the stop, 3 losses in an IST day (2 on 5-minute), spread at most 15% of the risk, and a 6% daily drop counted over gold and Bitcoin together. The paper account ($100, 0.01 BTC, the broker's spread) takes every signal and gives each a one-line lesson. After a change to `deploy/mt5/bridge.py`, restart `desk-mt5`.
 
+## MT5 chart with orders
+
+The Gold account and Bitcoin account pages draw the broker's candles with the desk's own orders on them: entry, stop and target lines for the picked trade, and arrows and circles for every entry and exit. `/mt5/candles` reads them from the MT5 bridge on the same machine (`src/lib/mt5-bridge.ts`; signed-in users only, the token stays on the server), 1,000 candles at first and then the last 5 every 5 seconds while the tab is visible. The chart library is TradingView's open-source lightweight-charts (Apache 2.0), which asks for its logo to stay on the chart. Trades placed by hand in the Exness app are not shown.
+
 ## Calendars
 
 The worker fetches two calendars while it is awake on weekdays, and the browser only reads them.

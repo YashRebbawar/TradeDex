@@ -5,6 +5,8 @@ import { Empty, LoadingBlock, PageHeader, Panel } from "@/components/ui";
 import { LiveRefresh } from "@/components/live-refresh";
 import { BtcFramesForm } from "@/components/btc-frames";
 import { GoldMt5 } from "@/components/gold-mt5";
+import { Mt5Chart } from "@/components/mt5-chart";
+import { chartTrades } from "@/lib/mt5-trades";
 import { Headline, SubHead, TradeRow, ist, tone, usd } from "@/components/gold-account-ui";
 import { getBtc } from "@/lib/data/btc";
 import { BTC_FRAME, btcByFrame, btcPatterns, type BtcSignal } from "@/lib/btc";
@@ -45,6 +47,7 @@ async function BtcAccount() {
           <Paper signals={signals} price={state?.price ?? null} />
         </div>
       </div>
+      <Mt5Chart market="btc" trades={chartTrades(mt5.trades)} />
       <Panel title="What the desk has learned">
         <Learned closed={closed} />
       </Panel>
