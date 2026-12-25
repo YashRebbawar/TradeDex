@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ownerOnly } from "@/lib/access";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import Link from "next/link";
@@ -47,6 +48,7 @@ const STATUS_TONE: Record<string, string> = {
 
 async function Desk() {
   await connection();
+  await ownerOnly();
   const now = new Date();
   const [orders, desk] = await Promise.all([refreshOrders(now), getDesk(now)]);
   const b = broker(accountOf(desk.settings.paper));

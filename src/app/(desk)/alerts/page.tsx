@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ownerOnly } from "@/lib/access";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import type { AlertRule } from "@/lib/types";
@@ -44,6 +45,7 @@ function rule(a: AlertRule): string {
 
 async function Alerts() {
   await connection();
+  await ownerOnly();
   const alerts = await listAlerts();
   const live = alerts.filter((a) => !a.firedAt);
   const fired = alerts.filter((a) => a.firedAt).sort((a, b) => (b.firedAt ?? "").localeCompare(a.firedAt ?? ""));

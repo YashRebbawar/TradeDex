@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { currentUserId } from "@/lib/data/desk";
+import { signedInUserId } from "@/lib/data/desk";
 import { getMt5, setMt5 } from "@/lib/data/gold";
 
 type Result = { ok: boolean; message: string };
@@ -11,7 +11,7 @@ const FRESH_MS = 5 * 60_000;
 /** Turns automatic MT5 demo trading on or off. On needs the worker to have seen a connected demo account in the last 5 minutes. */
 export async function setMt5OnAction(on: boolean): Promise<Result> {
   try {
-    await currentUserId();
+    await signedInUserId();
     if (on) {
       const { status } = await getMt5(new Date());
       if (!status || status.error || !status.connected) return { ok: false, message: "MT5 is not connected yet: see the status above." };
@@ -34,7 +34,7 @@ export async function setMt5OnAction(on: boolean): Promise<Result> {
 /** Closes every desk trade on the demo account at the next worker pass and turns automatic trading off. */
 export async function closeAllMt5Action(): Promise<Result> {
   try {
-    await currentUserId();
+    await signedInUserId();
     await setMt5({ closeAll: true });
     revalidatePath("/gold-account");
     return { ok: true, message: "Closing: the worker closes the desk's open trades within a minute and turns automatic trading off." };

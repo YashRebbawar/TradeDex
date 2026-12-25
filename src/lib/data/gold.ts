@@ -1,9 +1,7 @@
 import "server-only";
-import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { supabaseServer } from "../supabase/server";
-import { currentUserId } from "./desk";
+import { currentUserId, signedInUserId } from "./desk";
+import { askMt5 } from "../mt5-bridge";
 import { isDemo } from "./index";
 import {
   GOLD_DEFAULT_WINDOWS,
@@ -417,14 +415,11 @@ export async function getMt5Trades(now: Date): Promise<Mt5Trade[]> {
   return (data ?? []).map(mt5FromRow);
 }
 
-/** Balance and equity straight from the MT5 bridge on this machine, so the page matches the broker's app;
- *  the worker's last save stands when the bridge does not answer within 3 seconds. */
+/** Balance and equity straight from the signed-in person's own MT5, so the page matches the broker's app;
+ *  the worker's last save stands when MT5 does not answer within 3 seconds. */
 export async function liveMt5Status(saved: Mt5Status | null, now: Date): Promise<Mt5Status | null> {
   try {
-    const token = (await readFile(process.env.MT5_BRIDGE_TOKEN_FILE ?? join(homedir(), "desk-config", "mt5.token"), "utf8")).trim();
-    const res = await fetch("http://127.0.0.1:18812/status", { method: "POST", headers: { "X-Token": token }, signal: AbortSignal.timeout(3000), cache: "no-store" });
-    if (!res.ok) return saved;
-    const d = (await res.json()) as Partial<Mt5Status>;
+    const d = (await askMt5("status", {}, 3_000)) as Partial<Mt5Status>;
     if (typeof d.balance !== "number" || typeof d.equity !== "number" || !d.demo) return saved;
     // The connection line and the switch still go by the worker's own last check (saved.at), not by this read.
     return { ...(saved ?? { at: now.toISOString(), connected: false, error: null }), demo: true, currency: d.currency ?? saved?.currency, balance: d.balance, equity: d.equity, live: true };
@@ -441,7 +436,7 @@ export async function setMt5(change: { on?: boolean; closeAll?: boolean }): Prom
     return;
   }
   const db = await supabaseServer();
-  const userId = await currentUserId();
+  const userId = await signedInUserId();
   const row: Record<string, boolean> = {};
   if (change.on !== undefined) row.mt5_on = change.on;
   if (change.closeAll) Object.assign(row, { mt5_on: false, mt5_close_all: true });

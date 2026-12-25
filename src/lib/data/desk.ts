@@ -6,6 +6,7 @@ import { supabaseServer } from "../supabase/server";
 import { supabaseAdmin } from "../supabase/admin";
 import { store } from "./demo";
 import { isDemo } from "./index";
+import { getAccess } from "../access";
 
 // Plans, order tickets, alerts and the audit log.
 // Demo mode keeps them in memory; otherwise Supabase. Orders and audit rows are
@@ -13,16 +14,19 @@ import { isDemo } from "./index";
 
 export class NotSignedIn extends Error {}
 
+/** The owner's id. Every action goes through this unless it is meant for members, so members can do nothing by default. */
 export async function currentUserId(): Promise<string> {
-  if (isDemo()) return "demo";
-  const db = await supabaseServer();
-  const { data } = await db.auth.getClaims();
-  const sub = data?.claims?.sub;
-  if (!sub) throw new NotSignedIn("Sign in again.");
-  // A second factor, once enrolled, is required for anything that touches orders.
-  const { data: aal } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") throw new NotSignedIn("Verify your second factor.");
-  return sub;
+  const access = await getAccess();
+  if (!access) throw new NotSignedIn("Sign in again.");
+  if (access.role !== "owner") throw new NotSignedIn("Only the desk's owner can do this.");
+  return access.userId;
+}
+
+/** Anyone who may use the desk, members too: only for a person's own gold and Bitcoin trading. */
+export async function signedInUserId(): Promise<string> {
+  const access = await getAccess();
+  if (!access) throw new NotSignedIn("Sign in again.");
+  return access.userId;
 }
 
 type Row = Record<string, unknown>;

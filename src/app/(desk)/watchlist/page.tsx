@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ownerOnly } from "@/lib/access";
 import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
@@ -32,6 +33,7 @@ export default function WatchlistPage() {
 
 async function WatchlistContent() {
   await connection();
+  await ownerOnly();
   const now = new Date();
   const today = zonedParts(now).date;
   const watch = await listWatchlist();

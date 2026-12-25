@@ -15,7 +15,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
         <Icon name="night" className="size-6" />
       </span>
       <h1 className="text-gradient mt-6 pb-1 font-display text-5xl font-semibold leading-none tracking-tight">Day Trading Desk</h1>
-      <p className="mb-8 mt-3 text-sm text-muted">Private desk for one trader. Sign in to continue.</p>
+      <p className="mb-8 mt-3 text-sm text-muted">Private desk. Sign in to continue.</p>
       <div className="glass spotlight rounded-2xl p-5">
         <Suspense fallback={<div className="h-48" />}>
           {searchParams.then((sp) => (

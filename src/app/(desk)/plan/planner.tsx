@@ -1,3 +1,4 @@
+import { ownerOnly } from "@/lib/access";
 import { connection } from "next/server";
 import { plannerContext } from "@/lib/desk/tickets";
 import { PlannerForm, type PlannerPrefill, type SymbolContext } from "@/components/planner-form";
@@ -28,6 +29,7 @@ function prefillFrom(q: Search): PlannerPrefill {
 
 export async function Planner({ symbol, search = {} }: { symbol: string; search?: Search }) {
   await connection();
+  await ownerOnly();
   const now = new Date();
   const [{ desk, day, nyDate, brokerKind }, watch] = await Promise.all([plannerContext(now), listWatchlist()]);
   const symbols = [...new Set([...watch.map((w) => w.symbol), ...(symbol ? [symbol] : [])])];

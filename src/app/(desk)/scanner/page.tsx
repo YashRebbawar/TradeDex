@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ownerOnly } from "@/lib/access";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { LoadingBlock, PageHeader, Panel } from "@/components/ui";
@@ -27,6 +28,7 @@ export default function ScannerPage() {
 
 async function ScannerContent() {
   await connection();
+  await ownerOnly();
   const now = new Date();
   const today = zonedParts(now).date;
   const [runs, watch] = await Promise.all([listScanRuns(now, tradingDaysBack(today, 6)), listWatchlist()]);

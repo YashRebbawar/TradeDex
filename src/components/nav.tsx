@@ -41,14 +41,20 @@ const UTILITY: Item[] = [
   { href: "/alerts", label: "Alerts", icon: "alerts" },
   { href: "/settings", label: "Settings", icon: "settings" },
 ];
+/** What the people the owner adds see. */
+const MEMBER_GROUPS: Group[] = [
+  { label: "Gold", items: [{ href: "/gold", label: "Gold signals", icon: "gold" }, { href: "/gold-account", label: "Gold account", icon: "wallet" }] },
+  { label: "Bitcoin", items: [{ href: "/btc", label: "Bitcoin signals", icon: "bitcoin" }, { href: "/btc-account", label: "Bitcoin account", icon: "wallet" }] },
+];
+const MEMBER_UTILITY: Item[] = [{ href: "/connect", label: "My MT5", icon: "settings" }];
 export const PAGES: Item[] = [...GROUPS.flatMap((g) => g.items), ...UTILITY];
 
 function active(path: string, href: string) {
   return href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`);
 }
 
-export function SideNav() {
-  return <SideNavFor path={usePathname()} />;
+export function SideNav({ member }: { member: boolean }) {
+  return <SideNavFor path={usePathname()} member={member} />;
 }
 
 function NavLink({ item, path }: { item: Item; path: string }) {
@@ -80,14 +86,14 @@ export function Brand({ compact = false }: { compact?: boolean }) {
 }
 
 /** The menu without reading the URL: the fallback while a dynamic route resolves. */
-export function SideNavFor({ path }: { path: string }) {
+export function SideNavFor({ path, member = false }: { path: string; member?: boolean }) {
   return (
     <nav aria-label="Pages" className="glass sticky top-0 hidden h-dvh w-64 shrink-0 flex-col rounded-none border-y-0 border-l-0 px-3 pb-4 pt-5 md:flex">
       <div className="px-2 pb-6">
         <Brand />
       </div>
       <div className="flex flex-col gap-5">
-        {GROUPS.map((g) => (
+        {(member ? MEMBER_GROUPS : GROUPS).map((g) => (
           <div key={g.label ?? "home"} className="flex flex-col gap-0.5">
             {g.label && <div className="px-3 pb-1 text-xs text-muted/80">{g.label}</div>}
             {g.items.map((p) => (
@@ -100,7 +106,7 @@ export function SideNavFor({ path }: { path: string }) {
         <div className="px-1 pb-2">
           <ThemeToggle />
         </div>
-        {UTILITY.map((p) => (
+        {(member ? MEMBER_UTILITY : UTILITY).map((p) => (
           <NavLink key={p.href} item={p} path={path} />
         ))}
         <form action="/auth/signout" method="post">
@@ -114,12 +120,14 @@ export function SideNavFor({ path }: { path: string }) {
   );
 }
 
-export function BottomNav() {
-  return <BottomNavFor path={usePathname()} />;
+export function BottomNav({ member }: { member: boolean }) {
+  return <BottomNavFor path={usePathname()} member={member} />;
 }
 
-export function BottomNavFor({ path }: { path: string }) {
-  const items = PAGES.filter((p) => ["/", "/scanner", "/plan", "/orders", "/journal"].includes(p.href));
+const SHORT: Record<string, string> = { "/gold": "Gold", "/gold-account": "Gold trades", "/btc": "Bitcoin", "/btc-account": "BTC trades" };
+
+export function BottomNavFor({ path, member = false }: { path: string; member?: boolean }) {
+  const items = member ? [...MEMBER_GROUPS.flatMap((g) => g.items), ...MEMBER_UTILITY].map((p) => ({ ...p, label: SHORT[p.href] ?? p.label })) : PAGES.filter((p) => ["/", "/scanner", "/plan", "/orders", "/journal"].includes(p.href));
   return (
     <nav
       aria-label="Pages"

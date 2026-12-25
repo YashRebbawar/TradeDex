@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseServer } from "../supabase/server";
-import { currentUserId } from "./desk";
+import { signedInUserId } from "./desk";
 import { isDemo } from "./index";
 import { liveMt5Status, mt5FromRow, type Mt5, type Mt5Status } from "./gold";
 import { isBtcTimeframe, type BtcSignal, type BtcTimeframe } from "../btc";
@@ -114,7 +114,7 @@ export async function setBtc(change: { on?: boolean; closeAll?: boolean; frames?
     ...(change.closeAll && { mt5_on: false, mt5_close_all: true }),
     ...(change.frames && { trade_frames: change.frames }),
   };
-  const { data, error } = await db.from("btc_state").update(row).eq("user_id", await currentUserId()).select("user_id");
+  const { data, error } = await db.from("btc_state").update(row).eq("user_id", await signedInUserId()).select("user_id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("The worker has not started reading Bitcoin yet. Try again in a few minutes.");
 }

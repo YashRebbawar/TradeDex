@@ -159,6 +159,17 @@ The Bitcoin pages show breakout signals the worker reads from the MT5 broker's o
 
 The Gold account and Bitcoin account pages draw the broker's candles with the desk's own orders on them: entry, stop and target lines for the picked trade, and arrows and circles for every entry and exit. `/mt5/candles` reads them from the MT5 bridge on the same machine (`src/lib/mt5-bridge.ts`; signed-in users only, the token stays on the server), 1,000 candles at first and then the last 5 every 5 seconds while the tab is visible. The chart library is TradingView's open-source lightweight-charts (Apache 2.0), which asks for its logo to stay on the chart. Trades placed by hand in the Exness app are not shown.
 
+## More people, each with their own MT5
+
+The owner adds a person by email under Settings, Users, and passes on the one-time link it shows (Supabase sends no email). They choose a password at `/join`, see only the gold and Bitcoin pages, and enter their own MT5 **demo** account under My MT5. Automatic trading starts switched off for them.
+
+- **Service.** `deploy/azure/add-users-service.sh` adds `desk-users` (`python -m desk_worker.members`). The main worker still makes every signal once; this service copies signals and releases into each member's own rows, runs one MT5 and one bridge per member (`~/.mt5-users/<id>`, ports 18820 to 18899), trades with the same code as the owner's account, and sends their phone alerts. Allow about 900 MB of memory and 4 GB of disk for each person; when memory runs out the next one waits with a message.
+- **Who may do what.** `src/lib/access-rules.ts` names the pages members may open. `currentUserId()` accepts only the owner; `signedInUserId()` also accepts members and is used only for a person's own MT5. Row-level security keeps everyone to their own rows.
+- **Passwords.** MT5 passwords are stored encrypted (AES-256-GCM) with a key only the server has, `~/desk-config/members.key`. If that file is lost, members save their password again.
+- **Wrong account.** The bridge and the trader both check the account number before each use, and refuse real accounts.
+- **Removing someone** ends their access at once, deletes the saved password and stops their MT5. Open demo trades keep their stop and target at the broker.
+- `DESK_DEMO_ROLE=member` shows a member's pages in demo mode.
+
 ## Calendars
 
 The worker fetches two calendars while it is awake on weekdays, and the browser only reads them.

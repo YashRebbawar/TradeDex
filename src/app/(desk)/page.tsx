@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { ownerOnly } from "@/lib/access";
 import { connection } from "next/server";
 import type { Trade } from "@/lib/types";
 import { getDesk } from "@/lib/data";
@@ -27,6 +28,7 @@ export default function TodayPage() {
 
 async function TodayContent() {
   await connection();
+  await ownerOnly();
   const now = new Date();
   const desk = await getDesk(now);
   const nyDate = zonedParts(now).date;

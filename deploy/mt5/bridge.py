@@ -40,8 +40,11 @@ TOKEN = _token()
 
 
 def connect() -> None:
-    """Starts the terminal (if needed) and logs in; raises with MT5's own reason when it cannot."""
-    if mt5.terminal_info() is not None and mt5.account_info() is not None:
+    """Starts the terminal (if needed) and logs in; raises with MT5's own reason when it cannot. Called before every
+    operation: nothing runs while the terminal is on any account but MT5_LOGIN."""
+    want = int(os.environ["MT5_LOGIN"])
+    a = mt5.account_info() if mt5.terminal_info() is not None else None
+    if a is not None and a.login == want:
         return
     mt5.shutdown()
     # The service starts the terminal already logged in; attach to it, and log in again only if it is not.
@@ -49,10 +52,13 @@ def connect() -> None:
         code, text = mt5.last_error()
         raise RuntimeError(f"MT5 terminal not reachable ({code}): {text}")
     a = mt5.account_info()
-    if a is None or a.login != int(os.environ["MT5_LOGIN"]):
-        if not mt5.login(int(os.environ["MT5_LOGIN"]), password=os.environ["MT5_PASSWORD"], server=os.environ["MT5_SERVER"], timeout=60000):
+    if a is None or a.login != want:
+        if not mt5.login(want, password=os.environ["MT5_PASSWORD"], server=os.environ["MT5_SERVER"], timeout=60000):
             code, text = mt5.last_error()
             raise RuntimeError(f"MT5 login failed ({code}): {text}")
+        a = mt5.account_info()
+        if a is None or a.login != want:
+            raise RuntimeError("MT5 is signed in to another account")
 
 
 def _is_demo() -> bool:

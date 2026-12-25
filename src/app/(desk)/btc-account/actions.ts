@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { currentUserId } from "@/lib/data/desk";
+import { signedInUserId } from "@/lib/data/desk";
 import { getBtc, setBtc } from "@/lib/data/btc";
 import { BTC_TIMEFRAMES, isBtcTimeframe } from "@/lib/btc";
 
@@ -11,7 +11,7 @@ const FRESH_MS = 5 * 60_000;
 
 async function guarded(fn: () => Promise<Result>): Promise<Result> {
   try {
-    await currentUserId();
+    await signedInUserId();
     const r = await fn();
     revalidatePath("/btc-account");
     revalidatePath("/btc");

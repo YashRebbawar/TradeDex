@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDesk, saveSettings, updateTradeNotes } from "@/lib/data";
+import { currentUserId } from "@/lib/data/desk";
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");
 const money = z.coerce.number().positive().max(10_000_000);
@@ -41,6 +42,7 @@ export async function saveSettingsAction(_prev: FormState, form: FormData): Prom
     return { ok: false, message: "Check the highlighted fields.", errors };
   }
   try {
+    await currentUserId();
     // The account mode is not part of this form: it changes only through the live switch.
     const { settings } = await getDesk(new Date());
     await saveSettings({ ...parsed.data, paper: settings.paper });
@@ -61,6 +63,7 @@ export async function saveNotesAction(_prev: FormState, form: FormData): Promise
   const parsed = NotesForm.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { ok: false, message: "Notes are limited to 5,000 characters." };
   try {
+    await currentUserId();
     await updateTradeNotes(parsed.data.id, parsed.data.notes, parsed.data.mood || null);
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "Could not save." };

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ownerOnly } from "@/lib/access";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { getDesk } from "@/lib/data";
@@ -33,6 +34,7 @@ const WEEK = /^\d{4}-\d{2}-\d{2}$/;
 
 async function Review({ searchParams }: { searchParams: PageProps<"/review">["searchParams"] }) {
   await connection();
+  await ownerOnly();
   const now = new Date();
   const sp = await searchParams;
   const today = zonedParts(now).date;

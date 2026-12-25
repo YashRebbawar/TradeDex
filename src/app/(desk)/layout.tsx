@@ -5,14 +5,47 @@ import { SessionStrip } from "@/components/session";
 import { SpotlightTracker, ThemeToggle } from "@/components/theme";
 import { isDemo } from "@/lib/data";
 import { LiveBanner } from "@/components/live-banner";
+import { isMember } from "@/lib/access";
 import { CalendarSync } from "@/components/calendar-sync";
 import { WatchdogBanner } from "@/components/watchdog-banner";
+
+async function Side() {
+  return <SideNav member={await isMember()} />;
+}
+
+async function Bottom() {
+  return <BottomNav member={await isMember()} />;
+}
+
+/** The other pages on a phone. A member's pages all fit in the bottom bar, so they get only the way out. */
+async function PhoneLinks() {
+  if (await isMember()) {
+    return (
+      <form action="/auth/signout" method="post" className="flex justify-end px-4 pb-2.5 text-xs text-muted md:hidden">
+        <button>Sign out</button>
+      </form>
+    );
+  }
+  return (
+    <div className="flex gap-4 overflow-x-auto px-4 pb-2.5 text-xs text-muted md:hidden">
+      <Link href="/watchlist">Watchlist</Link>
+      <Link href="/gold">Gold</Link>
+      <Link href="/gold-account" className="shrink-0">Gold account</Link>
+      <Link href="/btc">Bitcoin</Link>
+      <Link href="/btc-account" className="shrink-0">Bitcoin account</Link>
+      <Link href="/review">Review</Link>
+      <Link href="/alerts">Alerts</Link>
+      <Link href="/settings">Settings</Link>
+      {isDemo() && <span className="ml-auto shrink-0 text-warn">Demo data</span>}
+    </div>
+  );
+}
 
 export default function DeskLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh">
       <Suspense fallback={<SideNavFor path="" />}>
-        <SideNav />
+        <Side />
       </Suspense>
       <div className="flex min-w-0 flex-1 flex-col">
         <Suspense fallback={null}>
@@ -44,17 +77,9 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
               </div>
             </div>
           </div>
-          <div className="flex gap-4 overflow-x-auto px-4 pb-2.5 text-xs text-muted md:hidden">
-            <Link href="/watchlist">Watchlist</Link>
-            <Link href="/gold">Gold</Link>
-            <Link href="/gold-account" className="shrink-0">Gold account</Link>
-            <Link href="/btc">Bitcoin</Link>
-            <Link href="/btc-account" className="shrink-0">Bitcoin account</Link>
-            <Link href="/review">Review</Link>
-            <Link href="/alerts">Alerts</Link>
-            <Link href="/settings">Settings</Link>
-            {isDemo() && <span className="ml-auto shrink-0 text-warn">Demo data</span>}
-          </div>
+          <Suspense fallback={<div className="h-7 md:hidden" />}>
+            <PhoneLinks />
+          </Suspense>
         </header>
         <main className="reveal mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-6 md:px-8 md:pb-12 md:pt-8">{children}</main>
         <footer className="mx-auto w-full max-w-6xl px-4 pb-24 text-xs text-muted md:px-8 md:pb-8">
@@ -62,7 +87,7 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
         </footer>
       </div>
       <Suspense fallback={<BottomNavFor path="" />}>
-        <BottomNav />
+        <Bottom />
       </Suspense>
     </div>
   );

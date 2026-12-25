@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { MEMBER_HOME, memberMayOpen, roleOf } from "@/lib/access-rules";
 
 // Refreshes the Supabase session and sends signed-out visitors to /login.
 // In demo mode (no Supabase settings) every page is open.
@@ -23,7 +24,7 @@ export async function proxy(request: NextRequest) {
   const { data } = await supabase.auth.getClaims();
   const signedIn = Boolean(data?.claims);
   const path = request.nextUrl.pathname;
-  const isLogin = path === "/login" || path.startsWith("/auth/");
+  const isLogin = path === "/login" || path === "/join" || path.startsWith("/auth/");
 
   if (!signedIn && !isLogin) {
     const to = request.nextUrl.clone();
@@ -39,6 +40,14 @@ export async function proxy(request: NextRequest) {
       const to = request.nextUrl.clone();
       to.pathname = "/login";
       to.search = "?step=mfa";
+      return NextResponse.redirect(to);
+    }
+    // Members have the gold and Bitcoin pages only; a login the owner has not added (or has removed) has none.
+    const role = await roleOf(supabase, data?.claims);
+    if (role !== "owner" && !(role === "member" && memberMayOpen(path))) {
+      const to = request.nextUrl.clone();
+      to.pathname = role ? MEMBER_HOME : "/login";
+      to.search = "";
       return NextResponse.redirect(to);
     }
   }

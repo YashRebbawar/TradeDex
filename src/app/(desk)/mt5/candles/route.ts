@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { currentUserId } from "@/lib/data/desk";
+import { signedInUserId } from "@/lib/data/desk";
 import { mt5Candles } from "@/lib/mt5-bridge";
 import { isChartFrame } from "@/lib/mt5-candles";
 
@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
     return Response.json({ error: "bad request" }, { status: 400, ...NO_STORE });
   }
   try {
-    await currentUserId();
+    await signedInUserId();
   } catch {
     return Response.json({ error: "signed out" }, { status: 401, ...NO_STORE });
   }

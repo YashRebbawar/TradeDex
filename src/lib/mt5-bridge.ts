@@ -2,21 +2,37 @@ import "server-only";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { getAccess } from "./access";
 import { isDemo } from "./data";
+import { supabaseServer } from "./supabase/server";
 import { CHART_FRAMES, toBars, type Bar, type Candles, type ChartFrame, type ChartMarket } from "./mt5-candles";
 
 const MATCH: Record<ChartMarket, string> = { gold: "XAUUSD", btc: "BTCUSD" };
 const KEEP_MS = 2_000;
 const cache = new Map<string, { at: number; value: Promise<Candles> }>();
 
-/** Asks the MT5 bridge on this machine, with the token only this machine has. Read-only calls only. */
-async function ask(op: "candles", args: Record<string, unknown>): Promise<unknown> {
-  const token = (await readFile(process.env.MT5_BRIDGE_TOKEN_FILE ?? join(homedir(), "desk-config", "mt5.token"), "utf8")).trim();
-  const res = await fetch(`http://127.0.0.1:18812/${op}`, {
+const DIR = () => join(homedir(), "desk-config");
+
+/** The signed-in person's own MT5 bridge on this machine. A member never falls back to the owner's. */
+async function bridge(): Promise<{ who: string; port: number; tokenFile: string }> {
+  const me = await getAccess();
+  if (!me) throw new Error("Sign in again.");
+  if (me.role === "owner") return { who: me.userId, port: 18812, tokenFile: process.env.MT5_BRIDGE_TOKEN_FILE ?? join(DIR(), "mt5.token") };
+  if (!/^[0-9a-f-]{36}$/.test(me.userId)) throw new Error("Unknown user.");
+  const { data } = await (await supabaseServer()).from("members").select("port").eq("user_id", me.userId).maybeSingle();
+  if (!data) throw new Error("No MT5 for this user.");
+  return { who: me.userId, port: Number(data.port), tokenFile: join(DIR(), "members", `${me.userId}.token`) };
+}
+
+/** Asks that bridge, with the token only this machine has. Read-only calls only. */
+export async function askMt5(op: "candles" | "status", args: Record<string, unknown>, timeoutMs = 8_000): Promise<unknown> {
+  const { port, tokenFile } = await bridge();
+  const token = (await readFile(tokenFile, "utf8")).trim();
+  const res = await fetch(`http://127.0.0.1:${port}/${op}`, {
     method: "POST",
     headers: { "X-Token": token, "content-type": "application/json" },
     body: JSON.stringify(args),
-    signal: AbortSignal.timeout(8_000),
+    signal: AbortSignal.timeout(timeoutMs),
     cache: "no-store",
   });
   if (!res.ok) throw new Error(`MT5 answered ${res.status}`);
@@ -24,14 +40,14 @@ async function ask(op: "candles", args: Record<string, unknown>): Promise<unknow
 }
 
 async function load(market: ChartMarket, tf: ChartFrame, count: number, now: Date): Promise<Candles> {
-  const d = (await ask("candles", { match: MATCH[market], timeframe: tf, count })) as { name: string; tick: number; candles: number[][] };
+  const d = (await askMt5("candles", { match: MATCH[market], timeframe: tf, count })) as { name: string; tick: number; candles: number[][] };
   if (!d.name.includes(MATCH[market])) throw new Error("MT5 answered with another market");
   return { symbol: d.name, bars: toBars(d.candles, d.tick, now.getTime() / 1000) };
 }
 
 export async function mt5Candles(market: ChartMarket, tf: ChartFrame, count: number, now = new Date()): Promise<Candles> {
   if (isDemo()) return demoCandles(market, tf, count, now);
-  const key = `${market} ${tf} ${count}`;
+  const key = `${(await getAccess())?.userId} ${market} ${tf} ${count}`;
   const hit = cache.get(key);
   if (hit && now.getTime() - hit.at < KEEP_MS) return hit.value;
   const entry = { at: now.getTime(), value: load(market, tf, count, now) };

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Mt5, Mt5Trade } from "@/lib/data/gold";
 import { Empty, Panel } from "@/components/ui";
 import { Mt5Switch } from "@/components/gold-mt5-switch";
@@ -11,7 +12,7 @@ const CLOSED_BY: Record<string, string> = { stop: "Hit the stop", target: "Hit t
 const UNITS = { gold: 100, btc: 1 };
 
 /** Automatic trading of one market's signals on an MT5 demo account: balance, the switch, open trades and the latest results. */
-export function GoldMt5({ mt5, now, market = "gold" }: { mt5: Mt5; now: Date; market?: keyof typeof UNITS }) {
+export function GoldMt5({ mt5, now, market = "gold", member = false }: { mt5: Mt5; now: Date; market?: keyof typeof UNITS; member?: boolean }) {
   const s = mt5.status;
   const stale = !s || now.getTime() - new Date(s.at).getTime() > STALE_MS;
   const ready = Boolean(s && !stale && s.connected && s.demo && !s.error);
@@ -25,7 +26,11 @@ export function GoldMt5({ mt5, now, market = "gold" }: { mt5: Mt5; now: Date; ma
 
   return (
     <Panel title="MT5 demo account" aside={s && !s.error ? <Status ok={!stale && s.connected} at={s.at} stale={stale} /> : undefined}>
-      {!s ? (
+      {!s && member ? (
+        <p className="text-sm text-muted">
+          Not connected yet. <Link href="/connect" className="text-accent underline">Add your MT5 demo account</Link> to trade the signals.
+        </p>
+      ) : !s ? (
         <p className="text-sm text-muted">
           Not set up. Add your MT5 <b>demo</b> account number, password and server in the setup form&apos;s optional keys. It shows here within a few minutes.
         </p>

@@ -163,10 +163,13 @@ def frame_block(trades: list[dict], tf: str, market: Market) -> str | None:
     return None
 
 
-def run(db, bridge: Bridge, now: datetime, market: Market = GOLD) -> str:
-    """One pass: status, follow and close open trades, then enter new signals. Returns a short summary."""
+def run(db, bridge: Bridge, now: datetime, market: Market = GOLD, login: int | None = None) -> str:
+    """One pass: status, follow and close open trades, then enter new signals. Returns a short summary.
+    With `login`, nothing is done unless MT5 is signed in to that account."""
     try:
         st = bridge.call("status")
+        if login is not None and st.get("login") != login:
+            raise BridgeError("MT5 is signed in to another account, so nothing was done")
         sym = bridge.call("symbol", match=market.match)
         if market.match not in sym["name"]:  # a bridge from before Bitcoin always answers with gold
             raise BridgeError(f"MT5 answered with {sym['name']}, not {market.match}: restart the desk-mt5 service")

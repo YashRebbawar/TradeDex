@@ -16,6 +16,7 @@ import { GOLD_FREE_DAILY, GOLD_LADDER, getGold, getMt5, getPaper, type GoldSigna
 import { mt5Result } from "@/lib/gold-mt5";
 import { IST, NY, nyClockTime } from "@/lib/market-clock";
 import { listMacroEvents, getFeeds, type Feed } from "@/lib/data/calendars";
+import { isMember } from "@/lib/access";
 import { blockWindow, type MacroEvent } from "@/lib/calendar";
 
 export const metadata: Metadata = { title: "Gold signals" };
@@ -62,7 +63,8 @@ export default function GoldPage() {
 async function GoldContent() {
   await connection();
   const now = new Date();
-  const [{ state, signals, demo }, account, paper, releases, feeds] = await Promise.all([
+  const [member, { state, signals, demo }, account, paper, releases, feeds] = await Promise.all([
+    isMember(),
     getGold(now),
     getMt5(now).catch(() => null),
     getPaper(now).catch(() => null),
@@ -78,7 +80,7 @@ async function GoldContent() {
     <MarketLiveProvider url="/gold/live">
       <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
         {demo && <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">Demo data, made up. Prices and signals here are samples.</p>}
-        {!state || !state.readAt ? <NotStarted state={state} /> : <Now state={state} open={open.length} events={releases} now={now} />}
+        {!state || !state.readAt ? <NotStarted state={state} member={member} /> : <Now state={state} open={open.length} events={releases} now={now} />}
         {open.slice(0, FULL_CARDS).map(card)}
         {open.length > FULL_CARDS && (
           <details className="group">
@@ -98,12 +100,12 @@ async function GoldContent() {
             </div>
           </section>
         )}
-        <History closed={closed} mt5={mt5} lessons={lessons} now={now} />
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.2fr_1fr] [&>*]:min-w-0">
+        <History closed={closed} mt5={mt5} lessons={lessons} now={now} member={member} />
+        <div className={`grid grid-cols-1 gap-4 [&>*]:min-w-0 ${member ? "" : "lg:grid-cols-[1.2fr_1fr]"}`}>
           {state?.readAt ? <Gates state={state} /> : <span className="hidden lg:block" />}
-          <Credits state={state} now={now} />
+          {!member && <Credits state={state} now={now} />}
         </div>
-        {state && <Timeframes state={state} now={now} />}
+        {state && !member && <Timeframes state={state} now={now} />}
         <Releases events={releases} feed={feeds?.macro ?? null} now={now} />
         <p className="text-xs text-muted">
           The live price is OANDA&apos;s, from TradingView. Signals use Twelve Data candles and trades use your broker&apos;s price, so live results are estimates.
@@ -115,7 +117,8 @@ async function GoldContent() {
   );
 }
 
-function NotStarted({ state }: { state: GoldState | null }) {
+function NotStarted({ state, member }: { state: GoldState | null; member: boolean }) {
+  if (member) return <Panel title="Getting your signals ready"><p className="text-sm text-muted">The gold signals appear here within a few minutes.</p></Panel>;
   return (
     <Panel title="Not running yet">
       <div className="grid gap-3 text-sm">
@@ -344,7 +347,7 @@ function Credits({ state, now }: { state: GoldState | null; now: Date }) {
   );
 }
 
-function History({ closed, mt5, lessons, now }: { closed: GoldSignal[]; mt5: Mt5Trade[]; lessons: Map<string | undefined, PaperTrade>; now: Date }) {
+function History({ closed, mt5, lessons, now, member }: { closed: GoldSignal[]; mt5: Mt5Trade[]; lessons: Map<string | undefined, PaperTrade>; now: Date; member: boolean }) {
   const rs = closed.flatMap((s) => rOf(s) ?? []);
   const wins = rs.filter((r) => r > 0).length;
   const avg = rs.length ? rs.reduce((a, r) => a + r, 0) / rs.length : null;
@@ -360,7 +363,7 @@ function History({ closed, mt5, lessons, now }: { closed: GoldSignal[]; mt5: Mt5
           <div className="mb-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Stat label="Finished" value={closed.length} />
             <Stat label="Won" value={rs.length ? `${Math.round((wins / rs.length) * 100)}%` : "–"} sub={`${wins} of ${rs.length}`} />
-            <Stat label="Paper profit" value={paid.length ? <span className={tone(net)}>{usd(net)}</span> : "–"} sub={`${paid.length} paper trades, after spread`} />
+            {!member && <Stat label="Paper profit" value={paid.length ? <span className={tone(net)}>{usd(net)}</span> : "–"} sub={`${paid.length} paper trades, after spread`} />}
             <Stat label="Average result" value={avg === null ? "–" : <span className={tone(avg)}>{rText(avg)}</span>} sub="of the risk, before spread" />
           </div>
           <ul className="divide-y divide-line border-t border-line">{closed.slice(0, 15).map(row)}</ul>

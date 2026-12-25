@@ -8,6 +8,7 @@ import { GoldMt5 } from "@/components/gold-mt5";
 import { Mt5Chart } from "@/components/mt5-chart";
 import { chartTrades } from "@/lib/mt5-trades";
 import { Headline, SubHead, TradeRow, ist, tone, usd } from "@/components/gold-account-ui";
+import { isMember } from "@/lib/access";
 import { getBtc } from "@/lib/data/btc";
 import { BTC_FRAME, btcByFrame, btcPatterns, type BtcSignal } from "@/lib/btc";
 
@@ -31,13 +32,13 @@ export default function BtcAccountPage() {
 async function BtcAccount() {
   await connection();
   const now = new Date();
-  const { state, signals, mt5, demo } = await getBtc(now);
+  const [member, { state, signals, mt5, demo }] = await Promise.all([isMember(), getBtc(now)]);
   const closed = signals.filter((s) => s.outcome !== "open" && s.pnlUsd !== null);
   return (
     <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
       {demo && <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">Demo data, made up. Trades and lessons here are samples.</p>}
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 [&>*]:min-w-0">
-        <GoldMt5 mt5={mt5} now={now} market="btc" />
+        <GoldMt5 mt5={mt5} now={now} market="btc" member={member} />
         <div className="grid gap-4 [&>*]:min-w-0">
           {state && (
             <Panel title="Which timeframes to trade">

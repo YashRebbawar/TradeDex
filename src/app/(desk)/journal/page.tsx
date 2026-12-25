@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ownerOnly } from "@/lib/access";
 import { Suspense } from "react";
 import { getDesk } from "@/lib/data";
 import { entrySlippage, exitSlippage, filterTrades, readFilter, type JournalFilter } from "@/lib/journal";
@@ -33,6 +34,7 @@ export default function JournalPage({ searchParams }: PageProps<"/journal">) {
 }
 
 async function Journal({ filter, query }: { filter: JournalFilter; query: string }) {
+  await ownerOnly();
   const now = new Date();
   const desk = await getDesk(now);
   const trades = filterTrades(desk.trades, filter);
