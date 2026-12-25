@@ -5,12 +5,12 @@ import { connection } from "next/server";
 import { Empty, LoadingBlock, PageHeader, Panel, Stat } from "@/components/ui";
 import { LiveRefresh } from "@/components/live-refresh";
 import { CandleCountdown, LevelRange, LivePrice, MarketLiveProvider, SignalLive } from "@/components/market-live";
-import { Checks, Fact, LevelTiles, Mt5Line, NewsPause, SignalRow } from "@/components/signal-bits";
+import { Checks, Fact, LevelTiles, Mt5Line, NewsPause, SignalGroups, SignalRow } from "@/components/signal-bits";
 import { TradingViewChart } from "@/components/tradingview-chart";
 import { ist, tone, usd } from "@/components/gold-account-ui";
 import { getBtc, type BtcMood, type BtcState, type BtcView } from "@/lib/data/btc";
 import { BTC_FRAME, BTC_LADDER, BTC_LOTS, BTC_TIMEFRAMES, type BtcSignal, type BtcTimeframe } from "@/lib/btc";
-import { mt5Result, type Mt5Result } from "@/lib/gold-mt5";
+import { mt5Result, splitSignals, type Mt5Result } from "@/lib/gold-mt5";
 import { listMacroEvents } from "@/lib/data/calendars";
 import type { MacroEvent } from "@/lib/calendar";
 
@@ -41,17 +41,16 @@ async function BtcContent() {
   await connection();
   const now = new Date();
   const [{ state, signals, mt5, demo }, events] = await Promise.all([getBtc(now), listMacroEvents(now).catch(() => null)]);
-  const open = signals.filter((s) => s.outcome === "open");
+  const groups = splitSignals(signals, mt5.trades);
+  const card = (s: BtcSignal, stopNow: number | null = null) => <SignalCard key={s.id} s={s} mt5={mt5Result(s, mt5.trades, now)} stopNow={stopNow} last={state?.price ?? null} />;
   const closed = signals.filter((s) => s.outcome !== "open");
   return (
     <MarketLiveProvider url="/btc/live">
       <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
         {demo && <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">Demo data, made up. Prices and signals here are samples.</p>}
         {state?.lastError && <p role="alert" className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">Last read failed, trying again: {state.lastError}</p>}
-        <Hero state={state} open={open.length} events={events} now={now} />
-        {open.map((s) => (
-          <SignalCard key={s.id} s={s} mt5={mt5Result(s, mt5.trades, now)} stopNow={mt5.trades.find((t) => t.signalId === s.id && t.status === "open")?.sl ?? null} last={state?.price ?? null} />
-        ))}
+        <Hero state={state} ongoing={groups.ongoing.length} fresh={groups.fresh.length} events={events} now={now} />
+        <SignalGroups ongoing={groups.ongoing.map(({ s, trade }) => card(s, trade.sl))} fresh={groups.fresh.map((s) => card(s))} finished={groups.finished.map((s) => card(s))} />
         <TradingViewChart market="btc" />
         {state?.readAt ? (
           <section aria-labelledby="waiting">
@@ -77,7 +76,7 @@ async function BtcContent() {
   );
 }
 
-function Hero({ state, open, events, now }: { state: BtcState | null; open: number; events: MacroEvent[] | null; now: Date }) {
+function Hero({ state, ongoing, fresh, events, now }: { state: BtcState | null; ongoing: number; fresh: number; events: MacroEvent[] | null; now: Date }) {
   const stale = !state?.readAt || now.getTime() - new Date(state.readAt).getTime() > STALE_MS;
   return (
     <section className="glass spotlight rounded-[24px] p-5 md:p-7" aria-label="Bitcoin now">
@@ -86,7 +85,7 @@ function Hero({ state, open, events, now }: { state: BtcState | null; open: numb
         {state?.mood ? <Mood mood={state.mood} /> : <p className="text-sm text-muted">The market mood appears after the next full hour.</p>}
       </div>
       <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-line pt-5 text-sm md:grid-cols-4">
-        <Fact label="Open signals" value={open === 0 ? "None" : String(open)} />
+        <Fact label="Ongoing trades" value={ongoing ? String(ongoing) : "None"} note={`${fresh || "no"} new signal${fresh === 1 ? "" : "s"}`} />
         <Fact label="Broker's price" value={state?.price == null ? "–" : price(state.price)} note={state?.spread == null ? undefined : `spread $${state.spread.toFixed(2)}`} />
         <Fact label="Last read" value={state?.readAt ? `${ist(state.readAt)} IST` : "Not yet"} warn={stale} note={stale && state?.readAt ? "out of date" : undefined} />
         <NewsPause events={events} now={now} />
@@ -170,7 +169,7 @@ function SignalCard({ s, mt5, stopNow, last }: { s: BtcSignal; mt5: Mt5Result | 
   return (
     <section className={`glass spotlight rounded-2xl p-5 ring-1 md:p-6 ${buy ? "ring-gain/40" : "ring-loss/40"}`} aria-label={`Open ${f.label} signal`}>
       <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-display text-2xl font-semibold"><span className={buy ? "text-gain" : "text-loss"}>{buy ? "Buy" : "Sell"}</span> Bitcoin, {f.label}</h2>
+        <h3 className="font-display text-2xl font-semibold"><span className={buy ? "text-gain" : "text-loss"}>{buy ? "Buy" : "Sell"}</span> Bitcoin, {f.label}</h3>
         <p className="text-sm text-muted">Given {ist(s.createdAt)} IST, closes within {f.life}</p>
       </div>
       <SignalLive s={{ ...s, targets: s.tp }} last={last} units={BTC_LOTS} />

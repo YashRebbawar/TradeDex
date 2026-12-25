@@ -85,6 +85,18 @@ export function Brand({ compact = false }: { compact?: boolean }) {
   );
 }
 
+/** Log out on a phone, where the side menu is hidden. */
+export function PhoneLogout() {
+  return (
+    <form action="/auth/signout" method="post" className="shrink-0">
+      <button className="flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs text-ink">
+        <Icon name="logout" className="size-3.5" />
+        Log out
+      </button>
+    </form>
+  );
+}
+
 /** The menu without reading the URL: the fallback while a dynamic route resolves. */
 export function SideNavFor({ path, member = false }: { path: string; member?: boolean }) {
   return (
@@ -112,7 +124,7 @@ export function SideNavFor({ path, member = false }: { path: string; member?: bo
         <form action="/auth/signout" method="post">
           <button className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm text-muted transition-colors hover:bg-panel-2/60 hover:text-ink">
             <Icon name="logout" className="size-[18px] opacity-80" />
-            Sign out
+            Log out
           </button>
         </form>
       </div>

@@ -157,7 +157,9 @@ The Bitcoin pages show breakout signals the worker reads from the MT5 broker's o
 
 ## MT5 chart with orders
 
-The Gold account and Bitcoin account pages draw the broker's candles with the desk's own orders on them: entry, stop and target lines for the picked trade, and arrows and circles for every entry and exit. `/mt5/candles` reads them from the MT5 bridge on the same machine (`src/lib/mt5-bridge.ts`; signed-in users only, the token stays on the server), 1,000 candles at first and then the last 5 every 5 seconds while the tab is visible. The chart library is TradingView's open-source lightweight-charts (Apache 2.0), which asks for its logo to stay on the chart. Trades placed by hand in the Exness app are not shown.
+The Gold account and Bitcoin account pages draw the broker's candles with the desk's own orders on them: entry, stop and target lines for the picked trade, and arrows and circles for every entry and exit. `/mt5/candles` reads them from the MT5 bridge on the same machine (`src/lib/mt5-bridge.ts`; signed-in users only, the token stays on the server), 1,000 candles at first and then the last 5 every 5 seconds while the tab is visible. The chart library is TradingView's open-source lightweight-charts (Apache 2.0), which asks for its logo to stay on the chart. Trades placed by hand in the Exness app are not shown. Pinch, scroll or the buttons zoom; a quick swipe up or down still scrolls the page, and Full screen opens the same chart in the top layer. A level far from the candles in view stays off screen instead of flattening them.
+
+The signal pages list signals whose MT5 trade is open under Ongoing trades and the rest under New signals (`splitSignals` in `src/lib/gold-mt5.ts`).
 
 ## More people, each with their own MT5
 

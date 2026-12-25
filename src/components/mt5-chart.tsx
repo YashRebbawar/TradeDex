@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { IChartApi, IPriceLine, ISeriesApi, ISeriesMarkersPluginApi, SeriesMarker, Time, UTCTimestamp } from "lightweight-charts";
 import { Panel } from "@/components/ui";
-import { CHART_FRAMES, barAt, type Bar, type Candles, type ChartFrame, type ChartMarket } from "@/lib/mt5-candles";
+import { CHART_FRAMES, barAt, fitLevels, type Bar, type Candles, type ChartFrame, type ChartMarket } from "@/lib/mt5-candles";
 
 export type ChartTrade = {
   id: string; side: "buy" | "sell"; frame: ChartFrame; open: boolean; lots: number;
@@ -15,6 +15,7 @@ const COUNT = 1000;
 const EVERY_MS = 5_000;
 const IST_SEC = 19_800; // the chart draws UTC, so times are moved to IST
 const UNITS = { gold: 100, btc: 1 };
+const MIN_BARS = 8; // the closest zoom
 const FRAMES = Object.keys(CHART_FRAMES) as ChartFrame[];
 const sec = (iso: string) => new Date(iso).getTime() / 1000;
 const shown = (t: number) => (t + IST_SEC) as UTCTimestamp;
@@ -48,6 +49,10 @@ export function Mt5Chart({ market, trades }: { market: ChartMarket; trades: Char
   const [theme, setTheme] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const focused = useRef("");
+  const drawn = useRef<{ parts: Parts; bars: Bar[] } | null>(null);
+  const [dense, setDense] = useState(false); // zoomed out so far that the arrows' words would overlap
+  const [full, setFull] = useState(false);
+  const frame = useRef<HTMLDivElement>(null);
 
   // The chart itself, made once in the browser.
   useEffect(() => {
@@ -56,6 +61,10 @@ export function Mt5Chart({ market, trades }: { market: ChartMarket; trades: Char
     import("lightweight-charts").then(({ createChart, CandlestickSeries, createSeriesMarkers }) => {
       if (stop || !box.current) return;
       chart = createChart(box.current, { ...look(), autoSize: true, handleScroll: { vertTouchDrag: false } });
+      // Zooming out stops at the oldest candle, zooming in at a few wide ones.
+      chart.timeScale().applyOptions({ minBarSpacing: 0.3, maxBarSpacing: 60, fixLeftEdge: true, rightOffset: 6 });
+      const scale = chart.timeScale();
+      scale.subscribeVisibleLogicalRangeChange(() => setDense(scale.options().barSpacing < 5));
       const series = chart.addSeries(CandlestickSeries, bodies());
       setParts({ chart, series, markers: createSeriesMarkers(series, []) });
     }, () => setFailed(true));
@@ -118,20 +127,74 @@ export function Mt5Chart({ market, trades }: { market: ChartMarket; trades: Char
   const bars = data?.tf === tf ? data.bars : null;
 
   useEffect(() => {
-    if (parts && bars) parts.series.setData(bars.map((b) => ({ ...b, time: shown(b.time) })));
+    if (!parts || !bars) return;
+    const old = drawn.current;
+    drawn.current = { parts, bars };
+    // Only the newest candles change every 5 seconds: redrawing them all would fight a zoom or drag in progress.
+    const last = old?.parts === parts && old.bars[0].time === bars[0].time ? old.bars[old.bars.length - 1].time : null;
+    if (last !== null && bars[bars.length - 1].time >= last) {
+      for (const b of bars) if (b.time >= last) parts.series.update({ ...b, time: shown(b.time) });
+    } else parts.series.setData(bars.map((b) => ({ ...b, time: shown(b.time) })));
   }, [parts, bars]);
+
+  const newest = bars ? bars[bars.length - 1].time : null;
+
+  /** Moves the view to the picked trade and fits the prices again. */
+  const showTrade = useCallback(() => {
+    const all = drawn.current?.bars;
+    if (!parts || !all) return;
+    const at = (iso: string) => all.findIndex((b) => b.time === barAt(all, sec(iso)));
+    const end = trade?.closedAt ? at(trade.closedAt) : -1;
+    const right = end < 0 ? all.length - 1 : end;
+    const from = trade ? at(trade.openedAt) : -1;
+    parts.chart.priceScale("right").applyOptions({ autoScale: true });
+    parts.chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, Math.min(from < 0 ? right : from - 25, right - 60)), to: right + 8 });
+  }, [parts, trade]);
+
+  /** Zooms by a step: around the newest candle while it is in view, else around the middle. */
+  const zoom = (by: number) => {
+    const scale = parts?.chart.timeScale();
+    const r = scale?.getVisibleLogicalRange();
+    const n = drawn.current?.bars.length;
+    if (!scale || !r || !n) return;
+    const width = Math.min(n + 8, Math.max(MIN_BARS, (r.to - r.from) * by));
+    const hold = r.to >= n - 1 ? 1 : 0.5;
+    const from = Math.max(0, r.from + (r.to - r.from) * hold - width * hold);
+    scale.setVisibleLogicalRange({ from, to: from + width });
+  };
+
+  const latest = () => {
+    parts?.chart.priceScale("right").applyOptions({ autoScale: true });
+    parts?.chart.timeScale().scrollToRealTime();
+  };
+
+  // Full screen as a top-layer element, which also works on an iPhone. The chart itself is not made again.
+  useEffect(() => {
+    if (!full) return;
+    frame.current?.showPopover?.();
+    parts?.chart.applyOptions({ handleScroll: { vertTouchDrag: true } });
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setFull(false);
+    document.addEventListener("keydown", key);
+    document.documentElement.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", key);
+      document.documentElement.style.overflow = "";
+      parts?.chart.applyOptions({ handleScroll: { vertTouchDrag: false } });
+    };
+  }, [full, parts]);
 
   // Every trade's entry and exit, and the picked one's levels as lines.
   useEffect(() => {
-    if (!parts || !bars) return;
+    const bars = drawn.current?.bars;
+    if (!parts || !bars || newest === null) return;
     const [up, down, accent] = [css("--t-gain"), css("--t-loss"), css("--t-accent")];
     const marks: SeriesMarker<Time>[] = [];
     for (const t of trades) {
       const a = barAt(bars, sec(t.openedAt));
       const buy = t.side === "buy";
-      if (a !== null) marks.push({ time: shown(a), position: buy ? "belowBar" : "aboveBar", shape: buy ? "arrowUp" : "arrowDown", color: buy ? up : down, text: `${buy ? "Buy" : "Sell"} ${CHART_FRAMES[t.frame].label}` });
+      if (a !== null) marks.push({ time: shown(a), position: buy ? "belowBar" : "aboveBar", shape: buy ? "arrowUp" : "arrowDown", color: buy ? up : down, text: dense ? "" : `${buy ? "Buy" : "Sell"} ${CHART_FRAMES[t.frame].label}` });
       const z = t.closedAt ? barAt(bars, sec(t.closedAt)) : null;
-      if (z !== null) marks.push({ time: shown(z), position: buy ? "aboveBar" : "belowBar", shape: "circle", color: (t.profit ?? 0) >= 0 ? up : down, text: `Closed ${t.profit === null ? "" : money(t.profit)}` });
+      if (z !== null) marks.push({ time: shown(z), position: buy ? "aboveBar" : "belowBar", shape: "circle", color: (t.profit ?? 0) >= 0 ? up : down, text: dense ? "" : `Closed ${t.profit === null ? "" : money(t.profit)}` });
     }
     parts.markers.setMarkers(marks.sort((a, b) => (a.time as number) - (b.time as number)));
     if (!trade) return;
@@ -142,45 +205,32 @@ export function Mt5Chart({ market, trades }: { market: ChartMarket; trades: Char
       ...(trade.exit === null ? [] : [[trade.exit, css("--t-muted"), "Closed"] as [number, string, string]]),
     ];
     const lines: IPriceLine[] = rows.flatMap(([price, color, title]) => (price === null ? [] : [parts.series.createPriceLine({ price, color, title, lineWidth: 1, lineStyle: title === "Closed" ? 1 : title === "Stop" || title === "Target" ? 2 : 0, axisLabelVisible: true })]));
-    // Keep the order's lines in view, not only the candles.
+    // Keep the order's lines in view while the trade itself is; elsewhere they would only squash the candles.
+    const start = barAt(bars, sec(trade.openedAt));
+    const end = trade.closedAt ? barAt(bars, sec(trade.closedAt)) : null;
     const levels = rows.flatMap(([p]) => p ?? []);
     parts.series.applyOptions({
       autoscaleInfoProvider: (own: () => { priceRange: { minValue: number; maxValue: number } | null } | null) => {
         const r = own();
-        if (!r?.priceRange) return r;
-        return { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, ...levels), maxValue: Math.max(r.priceRange.maxValue, ...levels) } };
+        const view = parts.chart.timeScale().getVisibleRange();
+        if (!r?.priceRange || !view || start === null || shown(start) > (view.to as number) || (end !== null && shown(end) < (view.from as number))) return r;
+        return { ...r, priceRange: fitLevels(r.priceRange, levels) };
       },
     });
     const key = `${trade.id} ${tf}`;
     if (focused.current !== key) {
       focused.current = key; // move to the trade once, then leave the view to the user
-      const from = bars.findIndex((b) => b.time === barAt(bars, sec(trade.openedAt)));
-      const until = trade.closedAt ? bars.findIndex((b) => b.time === barAt(bars, sec(trade.closedAt!))) : bars.length - 1;
-      const right = until < 0 ? bars.length - 1 : until;
-      const left = from < 0 ? right - 60 : from - 25;
-      parts.chart.timeScale().setVisibleLogicalRange({ from: Math.min(left, right - 60), to: right + 8 });
+      showTrade();
     }
     return () => lines.forEach((l) => parts.series.removePriceLine(l));
-  }, [parts, bars, trades, trade, tf, theme]);
+  }, [parts, newest, trades, trade, tf, theme, dense, showTrade]);
 
   const last = bars?.[bars.length - 1]?.close ?? null;
   const live = trade?.open && last !== null ? (last - trade.entry) * (trade.side === "buy" ? 1 : -1) * trade.lots * UNITS[market] : null;
   const result = trade?.open ? live : (trade?.profit ?? null);
 
   return (
-    <Panel
-      title="MT5 chart with your orders"
-      aside={
-        <div role="group" aria-label="Chart timeframe" className="flex gap-1 rounded-full bg-panel-2 p-1">
-          {FRAMES.map((k) => (
-            <button key={k} type="button" aria-pressed={tf === k} onClick={() => setChosenFrame(k)}
-              className={`rounded-full px-2.5 py-1 text-xs transition-colors ${tf === k ? "bg-accent/15 font-medium text-ink ring-1 ring-accent/40" : "text-muted hover:text-ink"}`}>
-              {CHART_FRAMES[k].label}
-            </button>
-          ))}
-        </div>
-      }
-    >
+    <Panel title="MT5 chart with your orders">
       {trades.length > 0 ? (
         <div role="group" aria-label="Trade shown" className="-mx-1 mb-3 flex gap-2 overflow-x-auto px-1 py-1">
           {trades.map((t) => (
@@ -198,13 +248,34 @@ export function Mt5Chart({ market, trades }: { market: ChartMarket; trades: Char
       ) : (
         <p className="mb-3 text-sm text-muted">No orders placed yet. The next one appears on this chart.</p>
       )}
-      <div className="relative h-[360px] md:h-[480px]">
-        <div ref={box} className="h-full" />
-        {!bars && (
-          <p role={failed ? "alert" : "status"} className="absolute inset-0 grid place-content-center p-6 text-center text-sm text-muted">
-            {failed ? "MT5 is not answering, so the chart cannot load. Trying again." : "Loading candles from MT5"}
-          </p>
-        )}
+      <div ref={frame} popover={full ? "manual" : undefined}
+        className={full ? "fixed inset-0 m-0 flex h-dvh max-h-none w-screen max-w-none flex-col border-0 bg-bg px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))] text-ink" : ""}>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div role="group" aria-label="Chart timeframe" className="flex gap-1 rounded-full bg-panel-2 p-1">
+            {FRAMES.map((k) => (
+              <button key={k} type="button" aria-pressed={tf === k} onClick={() => setChosenFrame(k)}
+                className={`rounded-full px-3 py-1.5 text-xs transition-colors ${tf === k ? "bg-accent/15 font-medium text-ink ring-1 ring-accent/40" : "text-muted hover:text-ink"}`}>
+                {CHART_FRAMES[k].label}
+              </button>
+            ))}
+          </div>
+          <div role="group" aria-label="Chart view" className="flex gap-1">
+            <Tool label="Zoom out" onClick={() => zoom(1.5)}>−</Tool>
+            <Tool label="Zoom in" onClick={() => zoom(1 / 1.5)}>+</Tool>
+            <Tool onClick={latest}>Latest</Tool>
+            {trade && <Tool onClick={showTrade}>Trade</Tool>}
+            <Tool onClick={() => setFull(!full)}>{full ? "Close" : "Full screen"}</Tool>
+          </div>
+        </div>
+        {/* One finger up or down scrolls the page; sideways and pinch belong to the chart. */}
+        <div className={`relative select-none ${full ? "min-h-0 flex-1 touch-none" : "h-[360px] touch-pan-y md:h-[480px]"}`}>
+          <div ref={box} className="absolute inset-0" />
+          {!bars && (
+            <p role={failed ? "alert" : "status"} className="absolute inset-0 grid place-content-center p-6 text-center text-sm text-muted">
+              {failed ? "MT5 is not answering, so the chart cannot load. Trying again." : "Loading candles from MT5"}
+            </p>
+          )}
+        </div>
       </div>
       {trade && (
         <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line pt-3 text-sm sm:grid-cols-5">
@@ -224,8 +295,17 @@ export function Mt5Chart({ market, trades }: { market: ChartMarket; trades: Char
       )}
       <p className="mt-3 text-xs text-muted">
         {data?.symbol ? `${data.symbol}, your broker's prices, times in IST.` : "Your broker's prices, times in IST."}
-        {failed && bars ? " MT5 stopped answering, so this may be out of date." : ""} Arrows are entries, circles are exits.
+        {failed && bars ? " MT5 stopped answering, so this may be out of date." : ""} Arrows are entries, circles are exits. Pinch or scroll over the chart to zoom, drag to move.
       </p>
     </Panel>
+  );
+}
+
+function Tool({ label, onClick, children }: { label?: string; onClick: () => void; children: string }) {
+  return (
+    <button type="button" aria-label={label} title={label} onClick={onClick}
+      className={`h-9 min-w-9 rounded-lg border border-line px-2.5 hover:bg-panel-2 ${label ? "text-lg leading-none" : "text-xs"}`}>
+      {children}
+    </button>
   );
 }

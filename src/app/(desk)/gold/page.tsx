@@ -6,14 +6,14 @@ import { Empty, LoadingBlock, Meter, PageHeader, Panel, Stat } from "@/component
 import { LiveRefresh } from "@/components/live-refresh";
 import { GoldCapForm } from "@/components/gold-cap";
 import { CandleCountdown, LevelRange, LivePrice, MarketLiveProvider, SignalLive } from "@/components/market-live";
-import { Checks, Fact, LevelTiles, Mt5Line, NewsPause, SignalRow } from "@/components/signal-bits";
+import { Checks, Fact, LevelTiles, Mt5Line, NewsPause, SignalGroups, SignalRow } from "@/components/signal-bits";
 import { TradingViewChart } from "@/components/tradingview-chart";
 import { ist, tone, usd } from "@/components/gold-account-ui";
 import { patternOf } from "@/lib/gold-lessons";
 import { GoldFramesForm } from "@/components/gold-frames";
 import { GOLD_FRAME, GOLD_TIMEFRAMES, inWindow, istMinutes, windowText, type GoldTimeframe, type GoldWindow } from "@/lib/gold-frames";
 import { GOLD_FREE_DAILY, GOLD_LADDER, getGold, getMt5, getPaper, type GoldSignal, type GoldState, type Mt5Trade, type PaperTrade } from "@/lib/data/gold";
-import { mt5Result } from "@/lib/gold-mt5";
+import { mt5Result, splitSignals } from "@/lib/gold-mt5";
 import { IST, NY, nyClockTime } from "@/lib/market-clock";
 import { listMacroEvents, getFeeds, type Feed } from "@/lib/data/calendars";
 import { isMember } from "@/lib/access";
@@ -45,7 +45,6 @@ const istDay = (iso: string) => new Intl.DateTimeFormat("en-IN", { timeZone: IST
 
 const STALE_MS = 15 * 60_000;
 const LOT_OUNCES = 1; // 0.01 lot of gold is one ounce, so each $1 move is $1
-const FULL_CARDS = 2;
 
 export default function GoldPage() {
   return (
@@ -72,25 +71,16 @@ async function GoldContent() {
     getFeeds().catch(() => null),
   ]);
   const mt5 = account?.trades ?? [];
-  const open = signals.filter((s) => s.outcome === "open");
+  const groups = splitSignals(signals, mt5);
   const closed = signals.filter((s) => s.outcome !== "open");
   const lessons = new Map((paper?.trades ?? []).map((t) => [t.signalId, t]));
-  const card = (s: GoldSignal) => <SignalCard key={s.id} s={s} mt5={mt5Result(s, mt5, now)} trade={mt5.find((t) => t.signalId === s.id && t.status === "open") ?? null} last={state?.price ?? null} />;
+  const card = (s: GoldSignal, trade: Mt5Trade | null = null) => <SignalCard key={s.id} s={s} mt5={mt5Result(s, mt5, now)} trade={trade} last={state?.price ?? null} />;
   return (
     <MarketLiveProvider url="/gold/live">
       <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
         {demo && <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">Demo data, made up. Prices and signals here are samples.</p>}
-        {!state || !state.readAt ? <NotStarted state={state} member={member} /> : <Now state={state} open={open.length} events={releases} now={now} />}
-        {open.slice(0, FULL_CARDS).map(card)}
-        {open.length > FULL_CARDS && (
-          <details className="group">
-            <summary className="glass cursor-pointer list-none rounded-2xl px-5 py-4 text-sm text-accent">
-              <span className="group-open:hidden">Show {open.length - FULL_CARDS} more open signals</span>
-              <span className="hidden group-open:inline">Hide the other open signals</span>
-            </summary>
-            <div className="mt-4 grid gap-4">{open.slice(FULL_CARDS).map(card)}</div>
-          </details>
-        )}
+        {!state || !state.readAt ? <NotStarted state={state} member={member} /> : <Now state={state} ongoing={groups.ongoing.length} fresh={groups.fresh.length} events={releases} now={now} />}
+        <SignalGroups ongoing={groups.ongoing.map(({ s, trade }) => card(s, trade))} fresh={groups.fresh.map((s) => card(s))} finished={groups.finished.map((s) => card(s))} />
         <TradingViewChart market="gold" />
         {state?.readAt && (
           <section aria-labelledby="waiting">
@@ -134,7 +124,7 @@ function NotStarted({ state, member }: { state: GoldState | null; member: boolea
   );
 }
 
-function Now({ state, open, events, now }: { state: GoldState; open: number; events: MacroEvent[] | null; now: Date }) {
+function Now({ state, ongoing, fresh, events, now }: { state: GoldState; ongoing: number; fresh: number; events: MacroEvent[] | null; now: Date }) {
   const ind = state.indicators;
   const stale = now.getTime() - new Date(state.readAt!).getTime() > STALE_MS;
   // An old reading must not look current: overnight, at weekends and on holidays the worker does not read gold.
@@ -157,7 +147,7 @@ function Now({ state, open, events, now }: { state: GoldState; open: number; eve
         <Ladder price={state.price} support={state.support} resistance={state.resistance} />
       </div>
       <dl className="relative mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-line pt-5 text-sm md:grid-cols-4">
-        <Fact label="Open signals" value={open === 0 ? "None" : String(open)} />
+        <Fact label="Ongoing trades" value={ongoing ? String(ongoing) : "None"} note={`${fresh || "no"} new signal${fresh === 1 ? "" : "s"}`} />
         <Fact label="Last candle close" value={p2(state.price)} note={`read ${ist(state.readAt!)} IST`} warn={stale} />
         <Fact label="Session" value={(!stale && state.session) || "–"} note={`15-minute trend ${state.trend15}`} />
         <NewsPause events={events} now={now} />
@@ -263,9 +253,9 @@ function SignalCard({ s, mt5, trade, last }: { s: GoldSignal; mt5: ReturnType<ty
     })),
   ];
   return (
-    <section className={`glass spotlight rounded-2xl p-5 ring-1 md:p-6 ${buy ? "ring-gain/40" : "ring-loss/40"}`} aria-label={`Open ${f.label} signal`}>
+    <section className={`glass spotlight rounded-2xl p-5 ring-1 md:p-6 ${buy ? "ring-gain/40" : "ring-loss/40"}`} aria-label={`${trade ? "Ongoing" : "Open"} ${f.label} signal`}>
       <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-display text-2xl font-semibold"><span className={buy ? "text-gain" : "text-loss"}>{buy ? "Buy" : "Sell"}</span> gold, {f.label}</h2>
+        <h3 className="font-display text-2xl font-semibold"><span className={buy ? "text-gain" : "text-loss"}>{buy ? "Buy" : "Sell"}</span> gold, {f.label}</h3>
         <p className="text-sm text-muted">{s.setup}, {s.confidence.toLowerCase()} confidence. Candle of {ist(s.candleAt)} IST, closes within {f.life}</p>
       </div>
       <SignalLive s={{ ...s, targets, spread: trade?.spread ?? 0 }} last={last} units={LOT_OUNCES} digits={1} />

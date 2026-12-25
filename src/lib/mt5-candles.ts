@@ -27,3 +27,16 @@ export function barAt(bars: Pick<Bar, "time">[], sec: number): number | null {
   }
   return bars[lo].time;
 }
+
+/** Widens the candles' price range to take in the order's levels, nearest first, but never so far that the candles
+ *  turn into a flat line: past three times their own height a level is left out of view. */
+export function fitLevels(candles: { minValue: number; maxValue: number }, levels: number[]) {
+  const limit = (candles.maxValue - candles.minValue) * 3;
+  const away = (p: number) => Math.max(candles.minValue - p, p - candles.maxValue, 0);
+  let fit = candles;
+  for (const p of [...levels].sort((a, b) => away(a) - away(b))) {
+    const next = { minValue: Math.min(fit.minValue, p), maxValue: Math.max(fit.maxValue, p) };
+    if (next.maxValue - next.minValue <= limit) fit = next;
+  }
+  return fit;
+}

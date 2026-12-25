@@ -95,3 +95,43 @@ export function SignalRow({ side, title, detail, money, moneyClass, sub, childre
     </details>
   );
 }
+
+/** A titled group of signals; with none, `empty` says so in one line. Beyond `full` cards the rest fold away. */
+export function SignalGroup({ id, title, about, empty, cards, full = 3 }: {
+  id: string; title: string; about: string; empty?: string; cards: React.ReactNode[]; full?: number;
+}) {
+  if (!cards.length && !empty) return null;
+  const more = cards.length - full;
+  return (
+    <section aria-labelledby={id} className="mt-2">
+      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 id={id} className="font-display text-lg font-semibold">{title} <span className="num text-muted">{cards.length}</span></h2>
+        <p className="text-sm text-muted">{about}</p>
+      </div>
+      {!cards.length && <p className="glass rounded-2xl px-5 py-4 text-sm text-muted">{empty}</p>}
+      <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
+        {cards.slice(0, full)}
+        {more > 0 && (
+          <details className="group">
+            <summary className="glass cursor-pointer list-none rounded-2xl px-5 py-4 text-sm text-accent">
+              <span className="group-open:hidden">Show {more} more</span>
+              <span className="hidden group-open:inline">Show fewer</span>
+            </summary>
+            <div className="mt-4 grid gap-4">{cards.slice(full)}</div>
+          </details>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** The signals above the chart, gold and Bitcoin alike: what is being traded, then what is new. */
+export function SignalGroups({ ongoing, fresh, finished }: { ongoing: React.ReactNode[]; fresh: React.ReactNode[]; finished: React.ReactNode[] }) {
+  return (
+    <>
+      <SignalGroup id="ongoing" title="Ongoing trades" about="Open on your MT5 demo account now." empty="No trade is open right now." cards={ongoing} />
+      <SignalGroup id="new" title="New signals" about="Not in a trade. Each card says why." empty="No new signal right now. The next one appears here." cards={fresh} full={2} />
+      <SignalGroup id="finished" title="Trade closed, signal still running" about="MT5 has closed the trade; the signal has not reached its end yet." cards={finished} full={1} />
+    </>
+  );
+}

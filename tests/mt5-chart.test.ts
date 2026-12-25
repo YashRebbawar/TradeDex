@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Mt5Trade } from "@/lib/data/gold";
-import { barAt, toBars } from "@/lib/mt5-candles";
+import { barAt, fitLevels, toBars } from "@/lib/mt5-candles";
+import { splitSignals } from "@/lib/gold-mt5";
 import { chartTrades } from "@/lib/mt5-trades";
 
 describe("MT5 chart", () => {
@@ -13,9 +14,22 @@ describe("MT5 chart", () => {
     const bars = [{ time: 0 }, { time: 300 }, { time: 3000 }];
     expect([barAt(bars, -1), barAt(bars, 299), barAt(bars, 300), barAt(bars, 2000), barAt(bars, 9999)]).toEqual([null, 0, 300, 300, 3000]);
   });
+  it("takes in near levels but not one that would flatten the candles", () => {
+    expect(fitLevels({ minValue: 100, maxValue: 110 }, [150, 95, 112])).toEqual({ minValue: 95, maxValue: 112 });
+  });
   it("shows only placed trades, open ones first", () => {
     const t = (id: string, status: string, openedAt: string | null) => ({ id, status, openedAt, side: "buy", entry: openedAt ? 1 : null, closedAt: null, timeframe: "1h" }) as Mt5Trade;
     const got = chartTrades([t("a", "closed", "2026-12-25T10:00:00Z"), t("b", "skipped", null), t("c", "open", "2026-12-25T09:00:00Z"), t("d", "closed", "2026-12-25T11:00:00Z")]);
     expect(got.map((x) => x.id)).toEqual(["c", "d", "a"]);
+  });
+});
+
+describe("signals beside their MT5 trade", () => {
+  it("puts a signal under ongoing while its trade is open, under new until it has one", () => {
+    const trades = [["a", "open"], ["b", "skipped"], ["c", "closed"], ["d", "open"]].map(([signalId, status]) => ({ signalId, status }) as Mt5Trade);
+    const got = splitSignals([["a", "open"], ["b", "open"], ["c", "open"], ["d", "tp3"], ["e", "open"], ["f", "stop"]].map(([id, outcome]) => ({ id, outcome })), trades);
+    expect(got.ongoing.map((x) => x.s.id)).toEqual(["a", "d"]);
+    expect(got.fresh.map((s) => s.id)).toEqual(["b", "e"]);
+    expect(got.finished.map((s) => s.id)).toEqual(["c"]);
   });
 });

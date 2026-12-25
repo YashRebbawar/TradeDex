@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { BottomNav, BottomNavFor, Brand, SideNav, SideNavFor } from "@/components/nav";
+import { BottomNav, BottomNavFor, Brand, PhoneLogout, SideNav, SideNavFor } from "@/components/nav";
 import { SessionStrip } from "@/components/session";
 import { SpotlightTracker, ThemeToggle } from "@/components/theme";
 import { isDemo } from "@/lib/data";
@@ -17,26 +17,21 @@ async function Bottom() {
   return <BottomNav member={await isMember()} />;
 }
 
-/** The other pages on a phone. A member's pages all fit in the bottom bar, so they get only the way out. */
+const PHONE_LINKS = [
+  ["/watchlist", "Watchlist"], ["/gold", "Gold"], ["/gold-account", "Gold account"], ["/btc", "Bitcoin"],
+  ["/btc-account", "Bitcoin account"], ["/review", "Review"], ["/alerts", "Alerts"], ["/settings", "Settings"],
+] as const;
+
+/** The other pages on a phone, and log out. A member's pages all fit in the bottom bar. */
 async function PhoneLinks() {
-  if (await isMember()) {
-    return (
-      <form action="/auth/signout" method="post" className="flex justify-end px-4 pb-2.5 text-xs text-muted md:hidden">
-        <button>Sign out</button>
-      </form>
-    );
-  }
+  const member = await isMember();
   return (
-    <div className="flex gap-4 overflow-x-auto px-4 pb-2.5 text-xs text-muted md:hidden">
-      <Link href="/watchlist">Watchlist</Link>
-      <Link href="/gold">Gold</Link>
-      <Link href="/gold-account" className="shrink-0">Gold account</Link>
-      <Link href="/btc">Bitcoin</Link>
-      <Link href="/btc-account" className="shrink-0">Bitcoin account</Link>
-      <Link href="/review">Review</Link>
-      <Link href="/alerts">Alerts</Link>
-      <Link href="/settings">Settings</Link>
-      {isDemo() && <span className="ml-auto shrink-0 text-warn">Demo data</span>}
+    <div className="flex items-center gap-3 px-4 pb-2.5 text-xs text-muted md:hidden">
+      <div className="flex min-w-0 flex-1 gap-4 overflow-x-auto py-1.5">
+        {!member && PHONE_LINKS.map(([href, label]) => <Link key={href} href={href} className="shrink-0">{label}</Link>)}
+        {isDemo() && <span className="shrink-0 text-warn">Demo data</span>}
+      </div>
+      <PhoneLogout />
     </div>
   );
 }
@@ -77,7 +72,7 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
               </div>
             </div>
           </div>
-          <Suspense fallback={<div className="h-7 md:hidden" />}>
+          <Suspense fallback={<div className="h-10 md:hidden" />}>
             <PhoneLinks />
           </Suspense>
         </header>

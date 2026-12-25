@@ -24,7 +24,7 @@ export function TwoStepSignIn({ status }: { status: TwoStep }) {
         <p className={status.verifiedSession ? "text-muted" : "text-warn"}>
           {status.verifiedSession
             ? "This session was signed in with it, so the live switch will accept it."
-            : "This session was not signed in with it. Sign out and in again before switching to live."}
+            : "This session was not signed in with it. Log out and in again before switching to live."}
         </p>
         <p className="text-xs text-muted">Lost the phone? Remove the factor in Supabase (Authentication, Users, your user), then set it up again here.</p>
       </div>

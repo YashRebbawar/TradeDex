@@ -22,3 +22,16 @@ export function mt5Result(s: { id: string; candleAt: string; timeframe: GoldSign
   if (now.getTime() - closed < 2 * FIVE_MIN) return { traded: false, text: "Not sent to MT5 yet." };
   return { traded: false, text: "Automatic trading was off, or MT5 was not connected." };
 }
+
+/** Signals split by where they stand: in a trade on MT5 now, new or not traded, and traded but already closed there.
+ *  A trade can outlive its signal's paper result, so an open trade always counts as ongoing. */
+export function splitSignals<S extends { id: string; outcome: string }>(signals: S[], trades: Mt5Trade[]) {
+  const byStatus = (status: Mt5Trade["status"]) => new Map(trades.filter((t) => t.status === status && t.signalId).map((t) => [t.signalId!, t]));
+  const [open, closed] = [byStatus("open"), byStatus("closed")];
+  const rest = signals.filter((s) => s.outcome === "open" && !open.has(s.id));
+  return {
+    ongoing: signals.flatMap((s) => (open.has(s.id) ? [{ s, trade: open.get(s.id)! }] : [])),
+    fresh: rest.filter((s) => !closed.has(s.id)),
+    finished: rest.filter((s) => closed.has(s.id)),
+  };
+}
