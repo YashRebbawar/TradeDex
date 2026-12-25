@@ -19,7 +19,7 @@ const START = 100;
 export default function BtcAccountPage() {
   return (
     <>
-      <PageHeader title="Bitcoin account" about="What the desk did with the Bitcoin signals, on your MT5 demo account and on paper.">
+      <PageHeader title="Bitcoin account" about="What the desk did with the Bitcoin signals.">
         <LiveRefresh tables={["btc_state", "btc_signals", "btc_mt5_trades"]} />
       </PageHeader>
       <Suspense fallback={<LoadingBlock />}>
@@ -45,13 +45,16 @@ async function BtcAccount() {
               <BtcFramesForm on={state.tradeFrames} />
             </Panel>
           )}
-          <Paper signals={signals} price={state?.price ?? null} />
+          {!member && <Paper signals={signals} price={state?.price ?? null} />}
         </div>
       </div>
       <Mt5Chart market="btc" trades={chartTrades(mt5.trades)} />
-      <Panel title="What the desk has learned">
-        <Learned closed={closed} />
-      </Panel>
+      {/* The paper account and the lessons scored on it are the owner's only. */}
+      {!member && (
+        <Panel title="What the desk has learned">
+          <Learned closed={closed} />
+        </Panel>
+      )}
       <Panel title="Safety limits">
         <ul className="grid list-disc gap-1.5 pl-5 text-sm text-muted">
           <li>Demo account only. The desk refuses any other.</li>

@@ -73,7 +73,7 @@ async function GoldContent() {
   const mt5 = account?.trades ?? [];
   const groups = splitSignals(signals, mt5);
   const closed = signals.filter((s) => s.outcome !== "open");
-  const lessons = new Map((paper?.trades ?? []).map((t) => [t.signalId, t]));
+  const lessons = new Map((member ? [] : (paper?.trades ?? [])).map((t) => [t.signalId, t]));
   const card = (s: GoldSignal, trade: Mt5Trade | null = null) => <SignalCard key={s.id} s={s} mt5={mt5Result(s, mt5, now)} trade={trade} last={state?.price ?? null} />;
   return (
     <MarketLiveProvider url="/gold/live">

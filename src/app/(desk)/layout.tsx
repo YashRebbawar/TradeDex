@@ -36,6 +36,10 @@ async function PhoneLinks() {
   );
 }
 
+async function OwnerNote() {
+  return (await isMember()) ? null : "Paper trading by default. Stock orders always need your explicit yes. ";
+}
+
 export default function DeskLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh">
@@ -78,7 +82,7 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
         </header>
         <main className="reveal mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-6 md:px-8 md:pb-12 md:pt-8">{children}</main>
         <footer className="mx-auto w-full max-w-6xl px-4 pb-24 text-xs text-muted md:px-8 md:pb-8">
-          Not financial advice. Paper trading by default. Stock orders always need your explicit yes; automatic trades go to the MT5 demo account only.
+          Not financial advice. <Suspense fallback={null}><OwnerNote /></Suspense>Automatic trades go to the MT5 demo account only.
         </footer>
       </div>
       <Suspense fallback={<BottomNavFor path="" />}>

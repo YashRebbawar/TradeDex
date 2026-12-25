@@ -10,6 +10,7 @@ import { TradingViewChart } from "@/components/tradingview-chart";
 import { ist, tone, usd } from "@/components/gold-account-ui";
 import { getBtc, type BtcMood, type BtcState, type BtcView } from "@/lib/data/btc";
 import { BTC_FRAME, BTC_LADDER, BTC_LOTS, BTC_TIMEFRAMES, type BtcSignal, type BtcTimeframe } from "@/lib/btc";
+import { isMember } from "@/lib/access";
 import { mt5Result, splitSignals, type Mt5Result } from "@/lib/gold-mt5";
 import { listMacroEvents } from "@/lib/data/calendars";
 import type { MacroEvent } from "@/lib/calendar";
@@ -40,7 +41,7 @@ export default function BtcPage() {
 async function BtcContent() {
   await connection();
   const now = new Date();
-  const [{ state, signals, mt5, demo }, events] = await Promise.all([getBtc(now), listMacroEvents(now).catch(() => null)]);
+  const [member, { state, signals, mt5, demo }, events] = await Promise.all([isMember(), getBtc(now), listMacroEvents(now).catch(() => null)]);
   const groups = splitSignals(signals, mt5.trades);
   const card = (s: BtcSignal, stopNow: number | null = null) => <SignalCard key={s.id} s={s} mt5={mt5Result(s, mt5.trades, now)} stopNow={stopNow} last={state?.price ?? null} />;
   const closed = signals.filter((s) => s.outcome !== "open");
@@ -66,7 +67,7 @@ async function BtcContent() {
             <p className="text-sm text-muted">The desk reads Bitcoin from your MT5 demo account. It starts at the next 5-minute mark once MT5 is connected.</p>
           </Panel>
         )}
-        <History closed={closed} result={(s) => mt5Result(s, mt5.trades, now)} />
+        <History closed={closed} member={member} result={(s) => mt5Result(s, mt5.trades, now)} />
         <p className="text-xs text-muted">
           The live price is Coinbase&apos;s, from TradingView. Signals and trades use your broker&apos;s price, which can differ by some dollars, so live results are
           estimates. Signals follow fixed rules and are not a forecast or advice.
@@ -180,7 +181,7 @@ function SignalCard({ s, mt5, stopNow, last }: { s: BtcSignal; mt5: Mt5Result | 
   );
 }
 
-function History({ closed, result }: { closed: BtcSignal[]; result: (s: BtcSignal) => Mt5Result | null }) {
+function History({ closed, member, result }: { closed: BtcSignal[]; member: boolean; result: (s: BtcSignal) => Mt5Result | null }) {
   const scored = closed.filter((s) => s.pnlUsd !== null);
   const net = scored.reduce((a, s) => a + s.pnlUsd!, 0);
   const won = scored.filter((s) => s.pnlUsd! > 0).length;
@@ -195,12 +196,12 @@ function History({ closed, result }: { closed: BtcSignal[]; result: (s: BtcSigna
           <div className="mb-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Stat label="Finished" value={closed.length} />
             <Stat label="Won" value={scored.length ? `${Math.round((won / scored.length) * 100)}%` : "–"} sub={`${won} of ${scored.length}`} />
-            <Stat label="Paper profit" value={<span className={tone(net)}>{usd(net)}</span>} sub={`at ${BTC_LOTS} lot, after spread`} />
+            {!member && <Stat label="Paper profit" value={<span className={tone(net)}>{usd(net)}</span>} sub={`at ${BTC_LOTS} lot, after spread`} />}
             <Stat label="Average result" value={avg === null ? "–" : <span className={tone(avg)}>{`${avg >= 0 ? "+" : "−"}${Math.abs(avg).toFixed(2)}x`}</span>} sub="of the risk, before spread" />
           </div>
           <ul className="divide-y divide-line border-t border-line">
             {closed.slice(0, 40).map((s) => (
-              <li key={s.id}><PastSignal s={s} mt5={result(s)} /></li>
+              <li key={s.id}><PastSignal s={s} mt5={result(s)} member={member} /></li>
             ))}
           </ul>
         </>
@@ -209,16 +210,18 @@ function History({ closed, result }: { closed: BtcSignal[]; result: (s: BtcSigna
   );
 }
 
-function PastSignal({ s, mt5 }: { s: BtcSignal; mt5: Mt5Result | null }) {
+/** A member sees the result as a multiple of the risk; the dollars are the paper account's, which is the owner's only. */
+function PastSignal({ s, mt5, member }: { s: BtcSignal; mt5: Mt5Result | null; member: boolean }) {
+  const r = s.resultR === null ? undefined : rText(s.resultR);
   const levels: [string, number][] = [["Entry", s.entry], ["Stop", s.stop], ["Target 1", s.tp[0]], ["Target 2", s.tp[1]], ["Target 3", s.tp[2]]];
   return (
     <SignalRow
       side={s.side}
       title={<>at <span className="num">{price(s.entry)}</span><span className="text-muted"> {BTC_FRAME[s.timeframe].label}</span></>}
       detail={`${RESULT[s.outcome]}, ${ist(s.createdAt)} IST`}
-      money={s.pnlUsd === null ? "–" : usd(s.pnlUsd)}
-      moneyClass={tone(s.pnlUsd)}
-      sub={s.resultR === null ? undefined : rText(s.resultR)}
+      money={member ? (r ?? "–") : s.pnlUsd === null ? "–" : usd(s.pnlUsd)}
+      moneyClass={tone(member ? s.resultR : s.pnlUsd)}
+      sub={member ? undefined : r}
     >
       <dl className="grid grid-cols-3 gap-3 sm:grid-cols-5">
         {levels.map(([l, n]) => <Fact key={l} label={l} value={price(n)} />)}

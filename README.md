@@ -163,7 +163,7 @@ The signal pages list signals whose MT5 trade is open under Ongoing trades and t
 
 ## More people, each with their own MT5
 
-New people create an account at `/signup`, wait for the owner's yes under Settings, Users (the owner gets a push), and sign in. The first screen asks for their own MT5 **demo** account; saving it also turns on automatic gold and Bitcoin trading, which they can switch off on the account pages. They see only the gold and Bitcoin pages.
+New people create an account at `/signup`, wait for the owner's yes under Settings, Users (the owner gets a push), and sign in. The first screen asks for their own MT5 **demo** account; saving it also turns on automatic gold and Bitcoin trading, which they can switch off on the account pages. They see only the gold and Bitcoin pages, without the paper account or its profit figures and lessons.
 
 - **Sign-ups** can wait for approval (the default), be open to anyone, or be off. Emails are not verified, and at most 10 accounts can be made in 24 hours. Keep sign-ups off in Supabase itself, so this page is the only way in.
 - **Adding someone by email** still works: the owner passes on the one-time link it shows (Supabase sends no email) and they choose a password at `/join`.
