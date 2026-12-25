@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Mt5Trade } from "@/lib/data/gold";
 import { barAt, fitLevels, toBars } from "@/lib/mt5-candles";
-import { splitSignals } from "@/lib/gold-mt5";
+import { mt5Result, splitSignals } from "@/lib/gold-mt5";
 import { chartTrades } from "@/lib/mt5-trades";
 
 describe("MT5 chart", () => {
@@ -27,9 +27,22 @@ describe("MT5 chart", () => {
 describe("signals beside their MT5 trade", () => {
   it("puts a signal under ongoing while its trade is open, under new until it has one", () => {
     const trades = [["a", "open"], ["b", "skipped"], ["c", "closed"], ["d", "open"]].map(([signalId, status]) => ({ signalId, status }) as Mt5Trade);
-    const got = splitSignals([["a", "open"], ["b", "open"], ["c", "open"], ["d", "tp3"], ["e", "open"], ["f", "stop"]].map(([id, outcome]) => ({ id, outcome })), trades);
+    const got = splitSignals([["a", "open"], ["b", "open"], ["c", "open"], ["d", "tp3"], ["e", "open"], ["f", "stop"]].map(([id, outcome]) => ({ id, outcome, candleAt: "2026-12-25T09:00:00Z", timeframe: "1h" as const })), trades);
     expect(got.ongoing.map((x) => x.s.id)).toEqual(["a", "d"]);
     expect(got.fresh.map((s) => s.id)).toEqual(["b", "e"]);
     expect(got.finished.map((s) => s.id)).toEqual(["c"]);
+  });
+});
+
+describe("a member who has just connected MT5", () => {
+  const since = "2026-12-25T12:46:00Z";
+  const now = new Date("2026-12-25T14:20:00Z");
+  const sig = (id: string, candleAt: string) => ({ id, outcome: "open", candleAt, timeframe: "1h" as const });
+  it("keeps signals from before then out of the new ones and says why they were not traded", () => {
+    const [old, fresh] = [sig("old", "2026-12-25T09:00:00Z"), sig("new", "2026-12-25T13:00:00Z")];
+    const got = splitSignals([fresh, old], [], since);
+    expect([got.fresh, got.earlier]).toEqual([[fresh], [old]]);
+    expect(mt5Result(old, [], now, since)?.text).toContain("before you connected");
+    expect(mt5Result(fresh, [], now, since)?.text).toContain("Automatic trading was off");
   });
 });

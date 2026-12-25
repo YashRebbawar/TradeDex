@@ -126,12 +126,13 @@ export function SignalGroup({ id, title, about, empty, cards, full = 3 }: {
 }
 
 /** The signals above the chart, gold and Bitcoin alike: what is being traded, then what is new. */
-export function SignalGroups({ ongoing, fresh, finished }: { ongoing: React.ReactNode[]; fresh: React.ReactNode[]; finished: React.ReactNode[] }) {
+export function SignalGroups({ ongoing, fresh, finished, earlier }: Record<"ongoing" | "fresh" | "finished" | "earlier", React.ReactNode[]>) {
   return (
     <>
       <SignalGroup id="ongoing" title="Ongoing trades" about="Open on your MT5 demo account now." empty="No trade is open right now." cards={ongoing} />
       <SignalGroup id="new" title="New signals" about="Not in a trade. Each card says why." empty="No new signal right now. The next one appears here." cards={fresh} full={2} />
       <SignalGroup id="finished" title="Trade closed, signal still running" about="MT5 has closed the trade; the signal has not reached its end yet." cards={finished} full={1} />
+      <SignalGroup id="earlier" title="Before you connected MT5" about="Too old to trade. Your account trades signals given from now on." cards={earlier} full={1} />
     </>
   );
 }

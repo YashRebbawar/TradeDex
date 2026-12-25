@@ -16,7 +16,7 @@ import { GOLD_FREE_DAILY, GOLD_LADDER, getGold, getMt5, getPaper, type GoldSigna
 import { mt5Result, splitSignals } from "@/lib/gold-mt5";
 import { IST, NY, nyClockTime } from "@/lib/market-clock";
 import { listMacroEvents, getFeeds, type Feed } from "@/lib/data/calendars";
-import { isMember } from "@/lib/access";
+import { isMember, memberSince } from "@/lib/access";
 import { blockWindow, type MacroEvent } from "@/lib/calendar";
 
 export const metadata: Metadata = { title: "Gold signals" };
@@ -62,8 +62,9 @@ export default function GoldPage() {
 async function GoldContent() {
   await connection();
   const now = new Date();
-  const [member, { state, signals, demo }, account, paper, releases, feeds] = await Promise.all([
+  const [member, since, { state, signals, demo }, account, paper, releases, feeds] = await Promise.all([
     isMember(),
+    memberSince(),
     getGold(now),
     getMt5(now).catch(() => null),
     getPaper(now).catch(() => null),
@@ -71,16 +72,16 @@ async function GoldContent() {
     getFeeds().catch(() => null),
   ]);
   const mt5 = account?.trades ?? [];
-  const groups = splitSignals(signals, mt5);
+  const groups = splitSignals(signals, mt5, since);
   const closed = signals.filter((s) => s.outcome !== "open");
   const lessons = new Map((member ? [] : (paper?.trades ?? [])).map((t) => [t.signalId, t]));
-  const card = (s: GoldSignal, trade: Mt5Trade | null = null) => <SignalCard key={s.id} s={s} mt5={mt5Result(s, mt5, now)} trade={trade} last={state?.price ?? null} />;
+  const card = (s: GoldSignal, trade: Mt5Trade | null = null) => <SignalCard key={s.id} s={s} mt5={mt5Result(s, mt5, now, since)} trade={trade} last={state?.price ?? null} />;
   return (
     <MarketLiveProvider url="/gold/live">
       <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
         {demo && <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">Demo data, made up. Prices and signals here are samples.</p>}
         {!state || !state.readAt ? <NotStarted state={state} member={member} /> : <Now state={state} ongoing={groups.ongoing.length} fresh={groups.fresh.length} events={releases} now={now} />}
-        <SignalGroups ongoing={groups.ongoing.map(({ s, trade }) => card(s, trade))} fresh={groups.fresh.map((s) => card(s))} finished={groups.finished.map((s) => card(s))} />
+        <SignalGroups ongoing={groups.ongoing.map(({ s, trade }) => card(s, trade))} fresh={groups.fresh.map((s) => card(s))} finished={groups.finished.map((s) => card(s))} earlier={groups.earlier.map((s) => card(s))} />
         <TradingViewChart market="gold" />
         {state?.readAt && (
           <section aria-labelledby="waiting">
@@ -90,7 +91,7 @@ async function GoldContent() {
             </div>
           </section>
         )}
-        <History closed={closed} mt5={mt5} lessons={lessons} now={now} member={member} />
+        <History closed={closed} mt5={mt5} lessons={lessons} now={now} member={member} since={since} />
         <div className={`grid grid-cols-1 gap-4 [&>*]:min-w-0 ${member ? "" : "lg:grid-cols-[1.2fr_1fr]"}`}>
           {state?.readAt ? <Gates state={state} /> : <span className="hidden lg:block" />}
           {!member && <Credits state={state} now={now} />}
@@ -337,13 +338,13 @@ function Credits({ state, now }: { state: GoldState | null; now: Date }) {
   );
 }
 
-function History({ closed, mt5, lessons, now, member }: { closed: GoldSignal[]; mt5: Mt5Trade[]; lessons: Map<string | undefined, PaperTrade>; now: Date; member: boolean }) {
+function History({ closed, mt5, lessons, now, member, since }: { closed: GoldSignal[]; mt5: Mt5Trade[]; lessons: Map<string | undefined, PaperTrade>; now: Date; member: boolean; since: string | null }) {
   const rs = closed.flatMap((s) => rOf(s) ?? []);
   const wins = rs.filter((r) => r > 0).length;
   const avg = rs.length ? rs.reduce((a, r) => a + r, 0) / rs.length : null;
   const paid = closed.flatMap((s) => lessons.get(s.id)?.pnlUsd ?? []);
   const net = paid.reduce((a, x) => a + x, 0);
-  const row = (s: GoldSignal) => <li key={s.id}><PastSignal s={s} mt5={mt5Result(s, mt5, now)} paper={lessons.get(s.id)} /></li>;
+  const row = (s: GoldSignal) => <li key={s.id}><PastSignal s={s} mt5={mt5Result(s, mt5, now, since)} paper={lessons.get(s.id)} /></li>;
   return (
     <Panel title="Past signals" aside={<Link href="/gold-account" className="text-xs text-accent">Gold account</Link>}>
       {closed.length === 0 ? (

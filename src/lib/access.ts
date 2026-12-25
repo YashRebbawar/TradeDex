@@ -29,4 +29,13 @@ export async function ownerOnly(): Promise<void> {
   if (access?.role !== "owner") redirect(access ? "/gold" : "/login");
 }
 
+/** When the signed-in member connected their MT5; null for the owner. */
+export async function memberSince(): Promise<string | null> {
+  const access = await getAccess();
+  if (access?.role !== "member" || isDemo()) return null;
+  const db = await supabaseServer();
+  const { data } = await db.from("members").select("mt5_saved_at").eq("user_id", access.userId).maybeSingle();
+  return data?.mt5_saved_at ?? null;
+}
+
 export const isMember = async () => (await getAccess())?.role === "member";

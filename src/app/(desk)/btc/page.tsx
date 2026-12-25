@@ -10,7 +10,7 @@ import { TradingViewChart } from "@/components/tradingview-chart";
 import { ist, tone, usd } from "@/components/gold-account-ui";
 import { getBtc, type BtcMood, type BtcState, type BtcView } from "@/lib/data/btc";
 import { BTC_FRAME, BTC_LADDER, BTC_LOTS, BTC_TIMEFRAMES, type BtcSignal, type BtcTimeframe } from "@/lib/btc";
-import { isMember } from "@/lib/access";
+import { isMember, memberSince } from "@/lib/access";
 import { mt5Result, splitSignals, type Mt5Result } from "@/lib/gold-mt5";
 import { listMacroEvents } from "@/lib/data/calendars";
 import type { MacroEvent } from "@/lib/calendar";
@@ -41,9 +41,9 @@ export default function BtcPage() {
 async function BtcContent() {
   await connection();
   const now = new Date();
-  const [member, { state, signals, mt5, demo }, events] = await Promise.all([isMember(), getBtc(now), listMacroEvents(now).catch(() => null)]);
-  const groups = splitSignals(signals, mt5.trades);
-  const card = (s: BtcSignal, stopNow: number | null = null) => <SignalCard key={s.id} s={s} mt5={mt5Result(s, mt5.trades, now)} stopNow={stopNow} last={state?.price ?? null} />;
+  const [member, since, { state, signals, mt5, demo }, events] = await Promise.all([isMember(), memberSince(), getBtc(now), listMacroEvents(now).catch(() => null)]);
+  const groups = splitSignals(signals, mt5.trades, since);
+  const card = (s: BtcSignal, stopNow: number | null = null) => <SignalCard key={s.id} s={s} mt5={mt5Result(s, mt5.trades, now, since)} stopNow={stopNow} last={state?.price ?? null} />;
   const closed = signals.filter((s) => s.outcome !== "open");
   return (
     <MarketLiveProvider url="/btc/live">
@@ -51,7 +51,7 @@ async function BtcContent() {
         {demo && <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">Demo data, made up. Prices and signals here are samples.</p>}
         {state?.lastError && <p role="alert" className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">Last read failed, trying again: {state.lastError}</p>}
         <Hero state={state} ongoing={groups.ongoing.length} fresh={groups.fresh.length} events={events} now={now} />
-        <SignalGroups ongoing={groups.ongoing.map(({ s, trade }) => card(s, trade.sl))} fresh={groups.fresh.map((s) => card(s))} finished={groups.finished.map((s) => card(s))} />
+        <SignalGroups ongoing={groups.ongoing.map(({ s, trade }) => card(s, trade.sl))} fresh={groups.fresh.map((s) => card(s))} finished={groups.finished.map((s) => card(s))} earlier={groups.earlier.map((s) => card(s))} />
         <TradingViewChart market="btc" />
         {state?.readAt ? (
           <section aria-labelledby="waiting">
@@ -67,7 +67,7 @@ async function BtcContent() {
             <p className="text-sm text-muted">The desk reads Bitcoin from your MT5 demo account. It starts at the next 5-minute mark once MT5 is connected.</p>
           </Panel>
         )}
-        <History closed={closed} member={member} result={(s) => mt5Result(s, mt5.trades, now)} />
+        <History closed={closed} member={member} result={(s) => mt5Result(s, mt5.trades, now, since)} />
         <p className="text-xs text-muted">
           The live price is Coinbase&apos;s, from TradingView. Signals and trades use your broker&apos;s price, which can differ by some dollars, so live results are
           estimates. Signals follow fixed rules and are not a forecast or advice.
