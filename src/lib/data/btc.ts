@@ -8,7 +8,7 @@ import { isBtcTimeframe, type BtcSignal, type BtcTimeframe } from "../btc";
 // Bitcoin signals: the worker reads the MT5 broker's candles and writes btc_state, btc_signals and btc_mt5_trades;
 // the browser reads them and sets only the switches.
 
-export type BtcView = { state: "waiting" | "watching" | "signal"; reason: string; at?: string; trend?: "up" | "down" | "flat"; adx?: number; high?: number; low?: number };
+export type BtcView = { state: "waiting" | "watching" | "signal"; reason: string; at?: string; trend?: "up" | "down" | "flat"; adx?: number; atr?: number; high?: number; low?: number };
 export type BtcMood = { score: number; label: string; above50: boolean; above200: boolean; drop: number; month: number };
 export type BtcState = {
   updatedAt: string;
@@ -30,7 +30,7 @@ function signalFromRow(r: Row): BtcSignal {
     id: String(r.id), createdAt: String(r.created_at), candleAt: String(r.candle_at), timeframe: r.timeframe as BtcTimeframe, side: r.side as BtcSignal["side"],
     entry: Number(r.entry), stop: Number(r.stop), tp: [Number(r.tp1), Number(r.tp2), Number(r.tp3)], risk: Number(r.risk), spread: Number(r.spread),
     reasoning: String(r.reasoning ?? ""), outcome: r.outcome as BtcSignal["outcome"], outcomeAt: (r.outcome_at as string) ?? null,
-    pnlUsd: num(r.pnl_usd), pattern: (r.pattern as string) ?? null, lesson: (r.lesson as string) ?? null,
+    resultR: num(r.result_r), pnlUsd: num(r.pnl_usd), pattern: (r.pattern as string) ?? null, lesson: (r.lesson as string) ?? null,
   };
 }
 
@@ -43,7 +43,7 @@ function demoBtc(now: Date): Btc {
     return {
       id, createdAt: t(h), candleAt: t(h + 0.1), timeframe, side, entry, stop: entry - s * risk, tp: [entry + s * 1.5 * risk, entry + s * 2.5 * risk, entry + s * 4 * risk], risk, spread: 12,
       reasoning: "The candle closed above the highest price of the last 20 candles, and the higher trend is up (ADX 31). Stop 2 ATR away.",
-      outcome: "open", outcomeAt: null, pnlUsd: null, pattern: null, lesson: null, ...o,
+      outcome: "open", outcomeAt: null, resultR: null, pnlUsd: null, pattern: null, lesson: null, ...o,
     };
   };
   const base = { lots: 0.01, stage: 0, note: "", sl: null, tp: null, exit: null, profit: null, closedBy: null, closedAt: null, spread: 12 };
@@ -53,16 +53,16 @@ function demoBtc(now: Date): Btc {
       updatedAt: now.toISOString(), readAt: now.toISOString(), price: 49780.5, spread: 12, lastError: null, tradeFrames: demo.frames,
       mood: { score: 58, label: "Mixed", above50: true, above200: false, drop: -0.31, month: 0.09 },
       frames: {
-        "5min": { state: "watching", trend: "up", adx: 19, high: 49813, low: 49600, reason: "The 15-minute trend is up. Waiting for a close above 49,813." },
-        "15min": { state: "watching", trend: "flat", adx: 17, high: 49813, low: 49178, reason: "The 1-hour trend is flat. No clear direction, so no trade." },
-        "1h": { state: "signal", trend: "up", adx: 31, high: 49924, low: 48165, reason: "Closed above 49,622 with the 4-hour trend." },
-        "4h": { state: "watching", trend: "up", adx: 28, high: 49924, low: 45100, reason: "The daily trend is up. Waiting for a close above 49,924." },
+        "5min": { state: "watching", trend: "up", adx: 19, atr: 116, high: 49813, low: 49600, reason: "The 15-minute trend is up. Waiting for a close above 49,813." },
+        "15min": { state: "watching", trend: "flat", adx: 17, atr: 171, high: 49813, low: 49178, reason: "The 1-hour trend is flat. No clear direction, so no trade." },
+        "1h": { state: "signal", trend: "up", adx: 31, atr: 395, high: 49924, low: 48165, reason: "Closed above 49,622 with the 4-hour trend." },
+        "4h": { state: "watching", trend: "up", adx: 28, atr: 810, high: 49924, low: 45100, reason: "The daily trend is up. Waiting for a close above 49,924." },
       },
     },
     signals: [
       sig("b0", 1.8, "1h", "buy", 49670, 790),
-      sig("b1", 6, "5min", "buy", 49320, 230, { outcome: "stop", outcomeAt: t(5.5), pnlUsd: -2.42, pattern: "False breakout", lesson: "This 5-minute buy never got going: price turned straight back after breaking out." }),
-      sig("b2", 20, "15min", "buy", 48460, 340, { outcome: "tp2", outcomeAt: t(16), pnlUsd: 5.88, pattern: "Breakout worked", lesson: "This 15-minute buy followed through to its second target and closed at +1.80x its risk." }),
+      sig("b1", 6, "5min", "buy", 49320, 230, { outcome: "stop", outcomeAt: t(5.5), resultR: -1, pnlUsd: -2.42, pattern: "False breakout", lesson: "This 5-minute buy never got going: price turned straight back after breaking out." }),
+      sig("b2", 20, "15min", "buy", 48460, 340, { outcome: "tp2", outcomeAt: t(16), resultR: 1.8, pnlUsd: 5.88, pattern: "Breakout worked", lesson: "This 15-minute buy followed through to its second target and closed at +1.80x its risk." }),
     ],
     mt5: {
       on: demo.on, closing: false,

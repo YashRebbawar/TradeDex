@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { btcByFrame, btcPatterns, isBtcTimeframe } from "@/lib/btc";
+import { btcByFrame, btcPatterns, isBtcTimeframe, liveResult } from "@/lib/btc";
 import { mt5Result } from "@/lib/gold-mt5";
 
 const rows = [
@@ -15,6 +15,11 @@ describe("Bitcoin results", () => {
   });
   it("adds up each timeframe", () => {
     expect(btcByFrame(rows).find((f) => f.timeframe === "1h")).toEqual({ timeframe: "1h", n: 1, won: 1, pnl: 9 });
+  });
+  it("works out an open signal's live result for both sides", () => {
+    const s = { entry: 50000, risk: 400, spread: 10 };
+    expect(liveResult({ ...s, side: "buy" }, 50600)).toEqual({ r: 1.5, usd: 5.9 });
+    expect(liveResult({ ...s, side: "sell" }, 50400).r).toBe(-1);
   });
   it("accepts only its own timeframes", () => {
     expect(isBtcTimeframe("4h")).toBe(true);
