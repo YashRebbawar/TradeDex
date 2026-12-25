@@ -344,7 +344,7 @@ export type Mt5Trade = {
   id: string;
   /** The gold signal it came from. */
   signalId?: string;
-  timeframe?: GoldTimeframe;
+  timeframe?: GoldTimeframe | "4h";
   createdAt: string;
   status: "open" | "closed" | "skipped" | "failed";
   note: string;
@@ -366,7 +366,7 @@ export type Mt5 = { on: boolean; closing: boolean; status: Mt5Status | null; tra
 
 let demoMt5On = false;
 
-function mt5FromRow(r: Row): Mt5Trade {
+export function mt5FromRow(r: Row): Mt5Trade {
   return {
     id: String(r.id), signalId: String(r.signal_id), timeframe: (r.timeframe as GoldTimeframe) ?? "5min", createdAt: String(r.created_at), status: r.status as Mt5Trade["status"], note: String(r.note ?? ""),
     side: r.side as Mt5Trade["side"], lots: num(r.lots), wanted: Number(r.wanted), entry: num(r.entry), spread: num(r.spread),
@@ -418,7 +418,7 @@ export async function getMt5Trades(now: Date): Promise<Mt5Trade[]> {
 
 /** Balance and equity straight from the MT5 bridge on this machine, so the page matches the broker's app;
  *  the worker's last save stands when the bridge does not answer within 3 seconds. */
-async function liveMt5Status(saved: Mt5Status | null, now: Date): Promise<Mt5Status | null> {
+export async function liveMt5Status(saved: Mt5Status | null, now: Date): Promise<Mt5Status | null> {
   try {
     const token = (await readFile(process.env.MT5_BRIDGE_TOKEN_FILE ?? join(homedir(), "desk-config", "mt5.token"), "utf8")).trim();
     const res = await fetch("http://127.0.0.1:18812/status", { method: "POST", headers: { "X-Token": token }, signal: AbortSignal.timeout(3000), cache: "no-store" });

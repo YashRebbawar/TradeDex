@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -19,6 +20,8 @@ CONNECT_OPTIONS = {"keepalives": 1, "keepalives_idle": 30, "keepalives_interval"
 
 
 class DeskDB:
+    book = "gold"  # the market whose tables the MT5 methods use; see btc()
+
     def __init__(self, dsn: str, user_id: str):
         self.dsn = dsn
         self.user_id = user_id
@@ -573,42 +576,50 @@ class DeskDB:
     # Gold on an MT5 demo account ----------------------------------------------------------------------
 
     def mt5_settings(self) -> dict:
-        row = self.conn.execute("select mt5_on, mt5_close_all from gold_state where user_id = %s", (self.user_id,)).fetchone()
-        return {"on": bool(row and row["mt5_on"]), "close_all": bool(row and row["mt5_close_all"])}
+        row = self.conn.execute(f"select * from {self.book}_state where user_id = %s", (self.user_id,)).fetchone()
+        return {"on": bool(row and row["mt5_on"]), "close_all": bool(row and row["mt5_close_all"]),
+                "frames": (row or {}).get("trade_frames")}
 
     def clear_mt5_close_all(self) -> None:
-        self.conn.execute("update gold_state set mt5_close_all = false, mt5_on = false where user_id = %s", (self.user_id,))
+        self.conn.execute(f"update {self.book}_state set mt5_close_all = false, mt5_on = false where user_id = %s", (self.user_id,))
 
     def save_mt5_status(self, status: dict) -> None:
         self.conn.execute(
-            """insert into gold_state (user_id, mt5_status) values (%s, %s)
+            f"""insert into {self.book}_state (user_id, mt5_status) values (%s, %s)
                on conflict (user_id) do update set mt5_status = excluded.mt5_status""", (self.user_id, Jsonb(status)))
 
     def gold_signal(self, signal_id) -> dict | None:
-        r = self.conn.execute("select id, side, entry, stop, tp1, tp2, tp3, risk from gold_signals where id = %s and user_id = %s",
+        r = self.conn.execute(f"select id, side, entry, stop, tp1, tp2, tp3, risk from {self.book}_signals where id = %s and user_id = %s",
                               (signal_id, self.user_id)).fetchone()
         return {**r, **{k: float(r[k]) for k in ("entry", "stop", "tp1", "tp2", "tp3", "risk") if r[k] is not None}} if r else None
 
     def new_gold_signals(self, since: datetime) -> list[dict]:
         """Open signals of every timeframe saved since `since` that have no MT5 row yet, oldest first."""
         rows = self.conn.execute(
-            """select s.id, s.created_at, s.timeframe, s.side, s.setup, s.entry, s.stop, s.tp1, s.tp2, s.tp3, s.risk from gold_signals s
+            f"""select s.id, s.created_at, s.timeframe, s.side, s.setup, s.entry, s.stop, s.tp1, s.tp2, s.tp3, s.risk from {self.book}_signals s
                where s.user_id = %s and s.outcome = 'open' and s.created_at >= %s and s.tp3 is not null
-                 and not exists (select 1 from gold_mt5_trades m where m.signal_id = s.id)
+                 and not exists (select 1 from {self.book}_mt5_trades m where m.signal_id = s.id)
                order by s.created_at""", (self.user_id, since)).fetchall()
         return [{**r, **{k: float(r[k]) for k in ("entry", "stop", "tp1", "tp2", "tp3", "risk")}} for r in rows]
 
     def mt5_open_trades(self) -> list[dict]:
-        return self.conn.execute("select * from gold_mt5_trades where user_id = %s and status = 'open'", (self.user_id,)).fetchall()
+        return self.conn.execute(f"select * from {self.book}_mt5_trades where user_id = %s and status = 'open'", (self.user_id,)).fetchall()
 
     def mt5_closed_since(self, since: datetime) -> list[dict]:
-        return self.conn.execute("select profit from gold_mt5_trades where user_id = %s and status = 'closed' and closed_at >= %s",
+        return self.conn.execute(f"select profit, timeframe from {self.book}_mt5_trades where user_id = %s and status = 'closed' and closed_at >= %s",
                                  (self.user_id, since)).fetchall()
+
+    def account_closed_since(self, since: datetime) -> list[dict]:
+        """Today's closed desk trades in every market: they share one MT5 account."""
+        return self.conn.execute(
+            """select profit from gold_mt5_trades where user_id = %(u)s and status = 'closed' and closed_at >= %(s)s
+               union all select profit from btc_mt5_trades where user_id = %(u)s and status = 'closed' and closed_at >= %(s)s""",
+            {"u": self.user_id, "s": since}).fetchall()
 
     def _mt5_row(self, sig: dict, status: str, note: str, t: dict | None = None) -> None:
         t = t or {}
         self.conn.execute(
-            """insert into gold_mt5_trades (user_id, signal_id, timeframe, status, note, symbol, side, lots, ticket, wanted, entry, spread,
+            f"""insert into {self.book}_mt5_trades (user_id, signal_id, timeframe, status, note, symbol, side, lots, ticket, wanted, entry, spread,
                                             sl, tp, opened_at)
                values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) on conflict (signal_id) do nothing""",
             (self.user_id, sig["id"], sig.get("timeframe") or "5min", status, note, t.get("symbol"), sig["side"], t.get("lots"),
@@ -624,10 +635,49 @@ class DeskDB:
         self._mt5_row(sig, "failed", why)
 
     def set_mt5_stage(self, trade_id, stage: int, sl: float) -> None:
-        self.conn.execute("update gold_mt5_trades set stage = %s, sl = %s where id = %s and user_id = %s", (stage, sl, trade_id, self.user_id))
+        self.conn.execute(f"update {self.book}_mt5_trades set stage = %s, sl = %s where id = %s and user_id = %s", (stage, sl, trade_id, self.user_id))
 
     def close_mt5_trade(self, trade_id, c: dict) -> None:
         self.conn.execute(
-            """update gold_mt5_trades set status = 'closed', exit = %s, profit = %s, closed_at = %s, closed_by = %s, note = %s
+            f"""update {self.book}_mt5_trades set status = 'closed', exit = %s, profit = %s, closed_at = %s, closed_by = %s, note = %s
                where id = %s and user_id = %s""",
             (c["exit"], c["profit"], c["closed_at"], c["closed_by"], c["note"], trade_id, self.user_id))
+
+    # Bitcoin -----------------------------------------------------------------------------------
+
+    def btc(self) -> "DeskDB":
+        """The same connection with the MT5 methods above pointed at the Bitcoin tables. Take a new one for each use:
+        a reconnect replaces the connection."""
+        b = copy.copy(self)
+        b.book = "btc"
+        return b
+
+    def save_btc_state(self, at: datetime, d: dict | None, error: str | None = None) -> None:
+        d = d or {}
+        self.conn.execute(
+            """insert into btc_state (user_id, updated_at, read_at, price, spread, frames, mood, last_error) values (%s, now(), %s, %s, %s, %s, %s, %s)
+               on conflict (user_id) do update set updated_at = now(), read_at = coalesce(excluded.read_at, btc_state.read_at),
+                 price = coalesce(excluded.price, btc_state.price), spread = coalesce(excluded.spread, btc_state.spread),
+                 frames = coalesce(btc_state.frames, '{}') || coalesce(excluded.frames, '{}'), mood = coalesce(excluded.mood, btc_state.mood),
+                 last_error = excluded.last_error""",
+            (self.user_id, at if d else None, d.get("price"), d.get("spread"), Jsonb(d["frames"]) if d else None,
+             Jsonb(d["mood"]) if d.get("mood") else None, error))
+
+    def open_btc_signals(self) -> list[dict]:
+        rows = self.conn.execute("select * from btc_signals where user_id = %s and outcome = 'open'", (self.user_id,)).fetchall()
+        return [{**r, **{k: float(r[k]) for k in ("entry", "stop", "tp1", "tp2", "tp3", "risk", "spread")}} for r in rows]
+
+    def save_btc_signal(self, s: dict) -> str | None:
+        """The new signal's id, or None when this candle's signal is already saved."""
+        row = self.conn.execute(
+            """insert into btc_signals (user_id, candle_at, timeframe, side, setup, entry, stop, tp1, tp2, tp3, risk, spread, reasoning)
+               values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) on conflict do nothing returning id""",
+            (self.user_id, s["candle_at"], s["timeframe"], s["side"], s["setup"], s["entry"], s["stop"], s["tp1"], s["tp2"], s["tp3"],
+             s["risk"], s["spread"], s["reasoning"])).fetchone()
+        return str(row["id"]) if row else None
+
+    def close_btc_signal(self, sid, c: dict) -> None:
+        self.conn.execute(
+            """update btc_signals set outcome = %s, outcome_at = %s, result_r = %s, pnl_usd = %s, pattern = %s, lesson = %s
+               where id = %s and user_id = %s""",
+            (c["outcome"], c["at"], c["r"], c["pnl"], c["pattern"], c["lesson"], sid, self.user_id))

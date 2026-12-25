@@ -25,6 +25,8 @@ import MetaTrader5 as mt5
 HOST, PORT = "127.0.0.1", int(os.environ.get("MT5_BRIDGE_PORT", "18812"))
 TERMINAL = os.environ.get("MT5_TERMINAL", r"C:\Program Files\MetaTrader 5\terminal64.exe")
 MAGIC = 771177  # marks the desk's own orders
+MATCHES = ("XAUUSD", "BTCUSD")
+TIMEFRAMES = {"5min": mt5.TIMEFRAME_M5, "15min": mt5.TIMEFRAME_M15, "1h": mt5.TIMEFRAME_H1, "4h": mt5.TIMEFRAME_H4, "1day": mt5.TIMEFRAME_D1}
 LOCK = threading.Lock()  # the MetaTrader5 package is not thread-safe
 
 
@@ -91,12 +93,15 @@ def op_status(_a: dict) -> dict:
 
 
 def op_symbol(a: dict) -> dict:
-    """The gold symbol on this account (names differ: XAUUSD, XAUUSDm, XAUUSD.r ...) with its tick."""
-    name = a.get("name")
+    """A symbol on this account by the start of its name, gold unless `match` says otherwise (names differ:
+    XAUUSD, XAUUSDm, XAUUSD.r ...), with its tick."""
+    name, match = a.get("name"), a.get("match") or "XAUUSD"
+    if match not in MATCHES:
+        raise ValueError("not a market the desk trades")
     if not name:
-        names = sorted((s.name for s in (mt5.symbols_get(group="*XAUUSD*") or [])), key=len)
+        names = sorted((s.name for s in (mt5.symbols_get(group=f"*{match}*") or [])), key=len)
         if not names:
-            raise LookupError("no XAUUSD symbol on this account")
+            raise LookupError(f"no {match} symbol on this account")
         name = names[0]
     if not mt5.symbol_select(name, True):
         raise LookupError(f"cannot select {name}")
@@ -106,6 +111,19 @@ def op_symbol(a: dict) -> dict:
     return {"name": name, "digits": info.digits, "point": info.point, "stops_level": info.trade_stops_level,
             "volume_min": info.volume_min, "volume_step": info.volume_step, "contract_size": info.trade_contract_size,
             "trade_mode": info.trade_mode, "bid": tick.bid, "ask": tick.ask, "time": tick.time}
+
+
+def op_candles(a: dict) -> dict:
+    """The latest `count` candles, oldest first, the last one still forming. Times are the broker's clock;
+    `tick` is its latest tick time, so the caller can tell the clock's offset from UTC."""
+    tf = TIMEFRAMES[a["timeframe"]]
+    name = op_symbol({"match": a.get("match")})["name"]
+    rows = mt5.copy_rates_from_pos(name, tf, 0, min(int(a.get("count", 400)), 5000))
+    if rows is None or len(rows) == 0:
+        code, text = mt5.last_error()
+        raise LookupError(f"no candles for {name} ({code}): {text}")
+    return {"name": name, "tick": mt5.symbol_info_tick(name).time,
+            "candles": [[int(r["time"]), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])] for r in rows]}
 
 
 def op_open(a: dict) -> dict:
@@ -163,7 +181,7 @@ def op_deals(a: dict) -> dict:
 
 
 OPS = {"status": op_status, "symbol": op_symbol, "open": op_open, "modify": op_modify, "close": op_close,
-       "positions": op_positions, "deals": op_deals}
+       "positions": op_positions, "deals": op_deals, "candles": op_candles}
 
 
 class Handler(BaseHTTPRequestHandler):

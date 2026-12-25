@@ -18,6 +18,8 @@ export const GROUPS: Group[] = [
       { href: "/watchlist", label: "Watchlist", icon: "watchlist" },
       { href: "/gold", label: "Gold signals", icon: "gold" },
       { href: "/gold-account", label: "Gold account", icon: "wallet" },
+      { href: "/btc", label: "Bitcoin signals", icon: "bitcoin" },
+      { href: "/btc-account", label: "Bitcoin account", icon: "wallet" },
     ],
   },
   {

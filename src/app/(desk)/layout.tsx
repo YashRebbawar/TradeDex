@@ -48,6 +48,8 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
             <Link href="/watchlist">Watchlist</Link>
             <Link href="/gold">Gold</Link>
             <Link href="/gold-account" className="shrink-0">Gold account</Link>
+            <Link href="/btc">Bitcoin</Link>
+            <Link href="/btc-account" className="shrink-0">Bitcoin account</Link>
             <Link href="/review">Review</Link>
             <Link href="/alerts">Alerts</Link>
             <Link href="/settings">Settings</Link>
@@ -56,7 +58,7 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
         </header>
         <main className="reveal mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-6 md:px-8 md:pb-12 md:pt-8">{children}</main>
         <footer className="mx-auto w-full max-w-6xl px-4 pb-24 text-xs text-muted md:px-8 md:pb-8">
-          Not financial advice. Paper trading by default. Every order needs your explicit yes.
+          Not financial advice. Paper trading by default. Stock orders always need your explicit yes; automatic trades go to the MT5 demo account only.
         </footer>
       </div>
       <Suspense fallback={<BottomNavFor path="" />}>

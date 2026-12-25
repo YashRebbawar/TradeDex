@@ -64,6 +64,7 @@ class FakeDB:
     def commit(self): pass
     def mt5_open_trades(self): return self.open
     def mt5_closed_since(self, _since): return []
+    def account_closed_since(self, _since): return []
     def new_gold_signals(self, _since): return [SIG]
     def open_mt5_trade(self, sig, t): self.rows.append(("open", t))
     def skip_mt5_trade(self, sig, why): self.rows.append(("skipped", why))

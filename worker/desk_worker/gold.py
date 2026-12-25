@@ -516,7 +516,7 @@ def ladder_r(reached: int, rest_r: float) -> float:
     return round(done + left * rest_r, 3)
 
 
-def outcome(sig: dict, after: list[Candle], now: datetime, step: timedelta = timedelta(minutes=5)) -> tuple[str, datetime, float] | None:
+def outcome(sig: dict, after: list[Candle], now: datetime, step: timedelta = timedelta(minutes=5), frame=None) -> tuple[str, datetime, float] | None:
     """Follows the exit ladder through the later candles: (result, when, R).
 
     Before the first target the stop is the original one (-1R). After it the stop moves to entry, after the
@@ -530,11 +530,12 @@ def outcome(sig: dict, after: list[Candle], now: datetime, step: timedelta = tim
     targets = [sig["tp1"], sig["tp2"], sig["tp3"]]
     stops = [sig["stop"], entry, sig["tp1"]]
     names = ["stop", "tp1", "tp2"]
-    f = FRAMES.get(sig.get("timeframe") or "5min", FRAMES["5min"])
-    deadline = sig["candle_at"] + timedelta(minutes=f.minutes) + f.life  # the frame's life after the signal candle closes
+    f = frame or FRAMES.get(sig.get("timeframe") or "5min", FRAMES["5min"])
+    entered = sig["candle_at"] + timedelta(minutes=f.minutes)  # settling candles can be smaller than the signal's own
+    deadline = entered + f.life  # the frame's life after the signal candle closes
     reached, last = 0, None
     for c in after:
-        if c.at <= sig["candle_at"]:
+        if c.at < entered:
             continue
         if c.at + step > deadline:
             now = max(now, deadline)

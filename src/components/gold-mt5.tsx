@@ -7,8 +7,11 @@ const STALE_MS = 5 * 60_000;
 const STAGE = ["", " · stop moved to entry", " · stop moved to first target"];
 const CLOSED_BY: Record<string, string> = { stop: "Hit the stop", target: "Hit the target", time: "Closed at its time limit", you: "Closed by you", broker: "Closed by the broker" };
 
-/** Automatic trading of the gold signals of every timeframe on an MT5 demo account: balance, the switch, open trades and the latest results. */
-export function GoldMt5({ mt5, now }: { mt5: Mt5; now: Date }) {
+/** Units in one lot: ounces of gold, or Bitcoins. */
+const UNITS = { gold: 100, btc: 1 };
+
+/** Automatic trading of one market's signals on an MT5 demo account: balance, the switch, open trades and the latest results. */
+export function GoldMt5({ mt5, now, market = "gold" }: { mt5: Mt5; now: Date; market?: keyof typeof UNITS }) {
   const s = mt5.status;
   const stale = !s || now.getTime() - new Date(s.at).getTime() > STALE_MS;
   const ready = Boolean(s && !stale && s.connected && s.demo && !s.error);
@@ -18,7 +21,7 @@ export function GoldMt5({ mt5, now }: { mt5: Mt5; now: Date }) {
   const pnl = closed.reduce((a, t) => a + (t.profit ?? 0), 0);
   const wins = closed.filter((t) => (t.profit ?? 0) > 0).length;
   const live = (t: Mt5Trade) =>
-    s?.bid == null || s.ask == null || t.entry === null ? null : (t.side === "buy" ? s.bid - t.entry : t.entry - s.ask) * (t.lots ?? 0.01) * 100;
+    s?.bid == null || s.ask == null || t.entry === null ? null : (t.side === "buy" ? s.bid - t.entry : t.entry - s.ask) * (t.lots ?? 0.01) * UNITS[market];
 
   return (
     <Panel title="MT5 demo account" aside={s && !s.error ? <Status ok={!stale && s.connected} at={s.at} stale={stale} /> : undefined}>
@@ -34,7 +37,7 @@ export function GoldMt5({ mt5, now }: { mt5: Mt5; now: Date }) {
             balance={s.balance != null ? `$${s.balance.toFixed(2)}` : "–"}
             sub={s.equity != null ? `equity $${s.equity.toFixed(2)} · ${s.live ? "live" : `as of ${ist(s.at)} IST`}` : undefined}
             figures={[
-              { label: "Desk profit", value: closed.length ? usd(pnl) : "–", className: tone(closed.length ? pnl : null) },
+              { label: market === "btc" ? "Bitcoin profit" : "Gold profit", value: closed.length ? usd(pnl) : "–", className: tone(closed.length ? pnl : null) },
               { label: "Win rate", value: closed.length ? `${Math.round((wins / closed.length) * 100)}%` : "–" },
             ]}
           />
@@ -43,7 +46,7 @@ export function GoldMt5({ mt5, now }: { mt5: Mt5; now: Date }) {
             <p className="text-sm">
               Automatic trading <span className={mt5.on ? "font-semibold text-gain" : "font-semibold text-muted"}>{mt5.on ? "on" : "off"}</span>
             </p>
-            <Mt5Switch on={mt5.on} ready={ready} hasOpen={open.length > 0} closing={mt5.closing} />
+            <Mt5Switch on={mt5.on} ready={ready} hasOpen={open.length > 0} closing={mt5.closing} market={market} />
             {mt5.on && s.paused && <p className="text-xs text-warn">{s.paused}</p>}
           </div>
 

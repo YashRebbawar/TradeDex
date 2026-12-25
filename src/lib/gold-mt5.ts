@@ -3,10 +3,10 @@ import type { GoldSignal, Mt5Trade } from "@/lib/data/gold";
 export type Mt5Result = { traded: boolean; text: string };
 
 const FIVE_MIN = 5 * 60_000;
-const FRAME_MS = { "5min": FIVE_MIN, "15min": 3 * FIVE_MIN, "1h": 12 * FIVE_MIN } as const;
+const FRAME_MS = { "5min": FIVE_MIN, "15min": 3 * FIVE_MIN, "1h": 12 * FIVE_MIN, "4h": 48 * FIVE_MIN } as const;
 
 /** What the MT5 demo account did with a signal, or why it did nothing. Null when MT5 was not set up yet. */
-export function mt5Result(s: Pick<GoldSignal, "id" | "candleAt" | "timeframe">, trades: Mt5Trade[], now: Date): Mt5Result | null {
+export function mt5Result(s: { id: string; candleAt: string; timeframe: GoldSignal["timeframe"] | "4h" }, trades: Mt5Trade[], now: Date): Mt5Result | null {
   const t = trades.find((x) => x.signalId === s.id);
   if (t) {
     if (t.status === "skipped") return { traded: false, text: t.note || "No reason was recorded." };

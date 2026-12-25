@@ -73,8 +73,10 @@ def path(sig: dict, candles: list[Candle], until: datetime, step: timedelta) -> 
     """Worst move against and best move in favour, in points, from the signal to `until`."""
     side = 1 if sig["side"] == "buy" else -1
     mae = mfe = 0.0
+    frame = gold.FRAMES.get(sig.get("timeframe") or "5min", gold.FRAMES["5min"])
+    entered = sig["candle_at"] + timedelta(minutes=frame.minutes)
     for c in candles:
-        if c.at <= sig["candle_at"] or c.at > until:
+        if c.at < entered or c.at > until:
             continue
         against = (sig["entry"] - c.l) if side == 1 else (c.h - sig["entry"])
         favour = (c.h - sig["entry"]) if side == 1 else (sig["entry"] - c.l)

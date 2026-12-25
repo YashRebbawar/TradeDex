@@ -17,6 +17,7 @@ Alerts: VAPID_PRIVATE_KEY and VAPID_SUBJECT for web push; RESEND_API_KEY and ALE
 Scanner: optional SCAN_UNIVERSE (a CSV of symbol,name,sector; default data/universe.csv).
 News: SEC_USER_AGENT (or Settings) with a contact email, for SEC filings.
 Gold signals: optional TWELVE_DATA_API_KEY; without it the gold job is off.
+Bitcoin signals: from the MT5 demo account's own candles, around the clock, once MT5 is connected; no key.
 Calendars: top US releases from FXMacroData (no key) every 6 hours, for the gold release gate; earnings
 dates from FMP once a day with optional FMP_API_KEY, for the Scanner, Watchlist and Planner flags.
 
@@ -35,6 +36,7 @@ import time as clock
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from . import btc as btcmod
 from . import events as eventsmod
 from . import gold as goldmod
 from . import news as newsmod
@@ -372,6 +374,37 @@ def gold_pass(db: DeskDB, gold: GoldJob, notifier: Notifier, bridge, now: dateti
     db.commit()
 
 
+def btc_pass(db: DeskDB, job: btcmod.Job, notifier: Notifier, bridge, now: datetime, macro: eventsmod.Macro | None) -> None:
+    """Reads Bitcoin when a candle has closed, then follows and enters its MT5 demo trades."""
+    new: list[dict] = []
+    try:
+        new = btcmod.run(db, job, bridge, now, macro)
+    except Exception as e:
+        db.rollback()
+        log.exception("btc failed")
+        try:
+            db.save_btc_state(now, None, f"{type(e).__name__}: {e}"[:300])
+            db.commit()
+        except Exception:
+            db.rollback()
+    try:
+        log.info(mt5mod.run(db.btc(), bridge, now, btcmod.MARKET))
+    except Exception:
+        db.rollback()
+        log.exception("mt5 btc failed")
+    for s in new:  # after the order, so an alert never delays it
+        f = btcmod.FRAMES[s["timeframe"]]
+        text = (f"{s['side'].upper()} Bitcoin {s['entry']:,.0f}, stop {s['stop']:,.0f}, targets {s['tp1']:,.0f} / {s['tp2']:,.0f} / "
+                f"{s['tp3']:,.0f} (40/30/30%). Not advice.")
+        try:
+            _, gone = notifier.push(db.push_subscriptions(), f"Bitcoin signal, {f.label}", text, tag=f"btc-{s['id']}", url="/btc")
+            db.drop_push(gone)
+            db.commit()
+        except Exception:
+            db.rollback()
+            log.exception("btc alert failed")
+
+
 def _open_paper(db: DeskDB, signal_id, sig: dict, ctx: dict, now: datetime, macro: eventsmod.Macro | None) -> None:
     """A paper trade on the simulated Exness Standard account for each saved signal, on every timeframe;
     none when the balance cannot cover the loss at the stop."""
@@ -613,6 +646,7 @@ def main() -> int:
 
     sec: dict = {}
     gold = GoldJob(env["TWELVE_DATA_API_KEY"]) if env.get("TWELVE_DATA_API_KEY") else None
+    btc = btcmod.Job()
     calendar_at: datetime | None = None
     bridge = None  # the MT5 demo account, once its login is saved and the mt5 service has made its token
     calendars = CalendarJob(env.get("FMP_API_KEY") or None)
@@ -710,6 +744,8 @@ def main() -> int:
                 except Exception:
                     db.rollback()
                     log.exception("mt5 failed")
+            if not args.once and bridge:
+                btc_pass(db, btc, notifier, bridge, now, calendars.macro)
             if not args.once:
                 try:  # Saturday, outside the trading window
                     check_weekly_report(db, notifier, now, app_url)
@@ -741,11 +777,15 @@ def main() -> int:
                 return 0
             # End the read transaction before sleeping: an open one blocks schema changes in Supabase.
             db.commit()
-            if gold and active(now) and goldmod.gold_open(now) and now.minute % 5 == 0:
+            read_gold = gold and active(now) and goldmod.gold_open(now)
+            if now.minute % 5 == 0 and (read_gold or bridge):
                 wait = goldmod.settle_wait(datetime.now(timezone.utc))
                 if wait is not None:
                     clock.sleep(wait)
-                gold_pass(db, gold, notifier, bridge, datetime.now(timezone.utc), calendars.macro)
+                if read_gold:
+                    gold_pass(db, gold, notifier, bridge, datetime.now(timezone.utc), calendars.macro)
+                if bridge:
+                    btc_pass(db, btc, notifier, bridge, datetime.now(timezone.utc), calendars.macro)
             clock.sleep(60 - datetime.now().second)
     finally:
         db.close()

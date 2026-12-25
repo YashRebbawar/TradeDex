@@ -51,7 +51,7 @@ async function GoldAccount() {
           </More>
           <More title="Safety limits on the demo account">
             <p>
-              0.01 lot, and one open trade per timeframe at most. No new trades after 3 losses or a 6% drop in an IST day. No order when the spread is above $0.80, the signal is
+              0.01 lot, and one open trade per timeframe at most. No new gold trades after 3 losses in an IST day, and none in gold or Bitcoin once their trades together lose 6% of the account that day. No order when the spread is above $0.80, the signal is
               over 5 minutes old, or price has run 30% of the risk past the entry.
             </p>
             <p>Past the first target the stop moves to entry, past the second to the first target. A trade still open at its time limit is closed: 4 hours for 5-minute, 12 hours for 15-minute, 48 hours for 1-hour.</p>
