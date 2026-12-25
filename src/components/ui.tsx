@@ -11,7 +11,7 @@ const ABOUT: Record<string, string> = {
   Review: "How your trading is going, week by week and setup by setup.",
   Alerts: "Price, stop and time alerts, and where they reach you.",
   Settings: "Your budget, limits, time rules and how the desk is running.",
-  "Gold signals": "Spot gold (XAU/USD) scalping signals, read from 5-minute candles by the xauusd-trading skill's rules. Signals only: nothing goes to a broker.",
+  "Gold signals": "Live gold, what the desk is waiting for on each timeframe, and every signal it has given.",
 };
 
 export function PageHeader({ title, children, about }: { title: string; children?: React.ReactNode; about?: string }) {

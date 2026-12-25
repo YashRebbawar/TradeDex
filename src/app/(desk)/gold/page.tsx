@@ -1,21 +1,24 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { Empty, LoadingBlock, Meter, PageHeader, Panel } from "@/components/ui";
+import Link from "next/link";
+import { Empty, LoadingBlock, Meter, PageHeader, Panel, Stat } from "@/components/ui";
 import { LiveRefresh } from "@/components/live-refresh";
 import { GoldCapForm } from "@/components/gold-cap";
-import { GoldLivePrice } from "@/components/gold-live";
+import { CandleCountdown, LevelRange, LivePrice, MarketLiveProvider, SignalLive } from "@/components/market-live";
+import { Checks, Fact, LevelTiles, Mt5Line, NewsPause, SignalRow } from "@/components/signal-bits";
+import { TradingViewChart } from "@/components/tradingview-chart";
+import { ist, tone, usd } from "@/components/gold-account-ui";
+import { patternOf } from "@/lib/gold-lessons";
 import { GoldFramesForm } from "@/components/gold-frames";
-import { GOLD_FRAME, istMinutes, windowText, type GoldWindow } from "@/lib/gold-frames";
-import { GOLD_FREE_DAILY, GOLD_LADDER, getGold, getMt5Trades, type GoldSignal, type GoldState, type Mt5Trade } from "@/lib/data/gold";
+import { GOLD_FRAME, GOLD_TIMEFRAMES, inWindow, istMinutes, windowText, type GoldTimeframe, type GoldWindow } from "@/lib/gold-frames";
+import { GOLD_FREE_DAILY, GOLD_LADDER, getGold, getMt5, getPaper, type GoldSignal, type GoldState, type Mt5Trade, type PaperTrade } from "@/lib/data/gold";
 import { mt5Result } from "@/lib/gold-mt5";
 import { IST, NY, nyClockTime } from "@/lib/market-clock";
 import { listMacroEvents, getFeeds, type Feed } from "@/lib/data/calendars";
 import { blockWindow, type MacroEvent } from "@/lib/calendar";
 
 export const metadata: Metadata = { title: "Gold signals" };
-
-const COST = 3; // spread and slippage in points, as the skill tells you to expect
 
 const STATE: Record<NonNullable<GoldState["state"]>, { label: string; tone: string; dot: string }> = {
   signal: { label: "Signal", tone: "text-gain", dot: "bg-gain" },
@@ -25,24 +28,23 @@ const STATE: Record<NonNullable<GoldState["state"]>, { label: string; tone: stri
   closed: { label: "Market closed", tone: "text-muted", dot: "bg-muted" },
 };
 
-const OUTCOME: Record<GoldSignal["outcome"], { label: string; tone: string }> = {
-  open: { label: "Open", tone: "text-accent" },
-  tp1: { label: "First target", tone: "text-gain" },
-  tp2: { label: "Second target", tone: "text-gain" },
-  tp3: { label: "Third target", tone: "text-gain" },
-  stop: { label: "Stopped", tone: "text-loss" },
-  expired: { label: "Expired", tone: "text-muted" },
+const OUTCOME: Record<GoldSignal["outcome"], string> = {
+  open: "Open", tp1: "Reached target 1", tp2: "Reached target 2", tp3: "Reached target 3", stop: "Hit the stop", expired: "Closed at the time limit",
 };
 
 /** Result in R; signals settled before the ladder have none stored, so use the old 1R/2R rule. */
 const rOf = (s: GoldSignal): number | null =>
   s.resultR ?? ({ open: null, tp1: 1, tp2: 2, tp3: null, stop: -1, expired: 0 } as const)[s.outcome];
-const fmtR = (r: number) => `${r > 0 ? "+" : ""}${Number(r.toFixed(2))}R`;
+const rText = (r: number) => `${r >= 0 ? "+" : "−"}${Math.abs(r).toFixed(2)}x`;
 
 const p2 = (n: number | null | undefined) => (n === null || n === undefined ? "–" : n.toFixed(2));
 const istTime = (iso: string | null) =>
   iso ? new Intl.DateTimeFormat("en-IN", { timeZone: IST, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso)) : "–";
 const istDay = (iso: string) => new Intl.DateTimeFormat("en-IN", { timeZone: IST, day: "numeric", month: "short" }).format(new Date(iso));
+
+const STALE_MS = 15 * 60_000;
+const LOT_OUNCES = 1; // 0.01 lot of gold is one ounce, so each $1 move is $1
+const FULL_CARDS = 2;
 
 export default function GoldPage() {
   return (
@@ -60,32 +62,56 @@ export default function GoldPage() {
 async function GoldContent() {
   await connection();
   const now = new Date();
-  const [{ state, signals, demo }, mt5, releases, feeds] = await Promise.all([
+  const [{ state, signals, demo }, account, paper, releases, feeds] = await Promise.all([
     getGold(now),
-    getMt5Trades(now).catch(() => []),
+    getMt5(now).catch(() => null),
+    getPaper(now).catch(() => null),
     listMacroEvents(now).catch(() => null),
     getFeeds().catch(() => null),
   ]);
+  const mt5 = account?.trades ?? [];
   const open = signals.filter((s) => s.outcome === "open");
+  const closed = signals.filter((s) => s.outcome !== "open");
+  const lessons = new Map((paper?.trades ?? []).map((t) => [t.signalId, t]));
+  const card = (s: GoldSignal) => <SignalCard key={s.id} s={s} mt5={mt5Result(s, mt5, now)} trade={mt5.find((t) => t.signalId === s.id && t.status === "open") ?? null} last={state?.price ?? null} />;
   return (
-    <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
-      {demo && <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">Demo data, made up. Prices and signals here are samples.</p>}
-      {!state || !state.readAt ? <NotStarted state={state} /> : <Now state={state} now={now} />}
-      {open.map((s) => (
-        <SignalCard key={s.id} s={s} mt5={mt5Result(s, mt5, now)} />
-      ))}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.2fr_1fr] [&>*]:min-w-0">
-        {state?.readAt ? <Gates state={state} /> : <span className="hidden lg:block" />}
-        <Credits state={state} now={now} />
+    <MarketLiveProvider url="/gold/live">
+      <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
+        {demo && <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">Demo data, made up. Prices and signals here are samples.</p>}
+        {!state || !state.readAt ? <NotStarted state={state} /> : <Now state={state} open={open.length} events={releases} now={now} />}
+        {open.slice(0, FULL_CARDS).map(card)}
+        {open.length > FULL_CARDS && (
+          <details className="group">
+            <summary className="glass cursor-pointer list-none rounded-2xl px-5 py-4 text-sm text-accent">
+              <span className="group-open:hidden">Show {open.length - FULL_CARDS} more open signals</span>
+              <span className="hidden group-open:inline">Hide the other open signals</span>
+            </summary>
+            <div className="mt-4 grid gap-4">{open.slice(FULL_CARDS).map(card)}</div>
+          </details>
+        )}
+        <TradingViewChart market="gold" />
+        {state?.readAt && (
+          <section aria-labelledby="waiting">
+            <h2 id="waiting" className="section-label mb-3 mt-2">What the desk is waiting for</h2>
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 [&>*]:min-w-0">
+              {GOLD_TIMEFRAMES.map((tf) => <FrameCard key={tf} tf={tf} state={state} traded={account?.on ?? false} now={now} />)}
+            </div>
+          </section>
+        )}
+        <History closed={closed} mt5={mt5} lessons={lessons} now={now} />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.2fr_1fr] [&>*]:min-w-0">
+          {state?.readAt ? <Gates state={state} /> : <span className="hidden lg:block" />}
+          <Credits state={state} now={now} />
+        </div>
+        {state && <Timeframes state={state} now={now} />}
+        <Releases events={releases} feed={feeds?.macro ?? null} now={now} />
+        <p className="text-xs text-muted">
+          The live price is OANDA&apos;s, from TradingView. Signals use Twelve Data candles and trades use your broker&apos;s price, so live results are estimates.
+          Gold futures (GC1!, GOLD on some charts) sit about 20 above spot. A signal is a fixed reading of the skill&apos;s rules, not a forecast; most of the time
+          the right answer is no trade.
+        </p>
       </div>
-      {state && <Timeframes state={state} now={now} />}
-      <Releases events={releases} feed={feeds?.macro ?? null} now={now} />
-      <History signals={signals} mt5={mt5} now={now} />
-      <p className="text-xs text-muted">
-        A signal is a fixed reading of the skill&apos;s rules, not a forecast. With a 5-point stop and about {COST} points of spread and slippage, most of the
-        time the right answer is no trade. Signals stop around the releases listed above; paper trade until the history shows an edge.
-      </p>
-    </div>
+    </MarketLiveProvider>
   );
 }
 
@@ -105,57 +131,89 @@ function NotStarted({ state }: { state: GoldState | null }) {
   );
 }
 
-function Now({ state, now }: { state: GoldState; now: Date }) {
-  const st = STATE[state.state ?? "neutral"];
+function Now({ state, open, events, now }: { state: GoldState; open: number; events: MacroEvent[] | null; now: Date }) {
   const ind = state.indicators;
-  const age = state.readAt ? Math.round((now.getTime() - new Date(state.readAt).getTime()) / 60_000) : null;
-  // The worker reads each candle a little after it closes, so the candle is the 5 minutes before the read, floored.
-  const closeMs = state.readAt ? Math.floor((new Date(state.readAt).getTime() - 20_000) / 300_000) * 300_000 : 0;
-  const candleStart = closeMs ? new Date(closeMs - 300_000).toISOString() : null;
-  const candleEnd = closeMs ? new Date(closeMs).toISOString() : null;
+  const stale = now.getTime() - new Date(state.readAt!).getTime() > STALE_MS;
+  // An old reading must not look current: overnight, at weekends and on holidays the worker does not read gold.
+  const st = stale ? { label: "Not reading now", tone: "text-muted", dot: "bg-muted" } : STATE[state.state ?? "neutral"];
   return (
     <section className="glass spotlight relative overflow-hidden rounded-[24px] p-5 md:p-7" aria-label="Gold now">
       <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-[radial-gradient(circle,rgba(246,196,83,0.28),transparent_65%)]" />
       <div className="relative grid gap-6 md:grid-cols-[1fr_auto]">
         <div className="min-w-0">
-          <p className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-1 text-xs">
+          <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-line px-3 py-1 text-xs">
             <span className={`size-2 rounded-full ${st.dot}`} aria-hidden />
             {st.label}
           </p>
-          <p className="mt-4 font-display text-[2.6rem] font-semibold leading-none tracking-tight md:text-[3.4rem]">
-            <span className="num">{p2(state.price)}</span>
-            <span className="ml-2 align-middle text-base font-normal text-muted">XAU/USD</span>
-          </p>
-          <p className="mt-1 text-xs text-muted">
-            Close of the {istTime(candleStart)}-{istTime(candleEnd)} IST 5-minute candle (Twelve Data spot). Charts tick live, so they differ by the
-            move since; gold futures (GC1!, GOLD on some charts) sit about 20 above spot.
-          </p>
-          <GoldLivePrice close={state.price} />
-          <p className={`mt-3 max-w-[62ch] text-sm ${st.tone}`}>{state.reason}</p>
-          <p className="mt-2 text-xs text-muted">
-            Read at {istTime(state.readAt)} IST{age !== null && age > 10 ? `, ${age} minutes ago` : ""}. {state.session && `${state.session} session. `}
-            15-minute trend {state.trend15}.
+          <LivePrice fallback={state.price} fallbackName="Last candle close" digits={2} />
+          <p className={`mt-3 max-w-[62ch] text-sm ${st.tone}`}>
+            {stale ? `The desk last read gold at ${ist(state.readAt!)} IST. It reads on weekdays while the market is open, in the hours shown under Timeframes.` : state.reason}
           </p>
           {state.lastError && <p className="mt-2 text-xs text-loss">Last request failed: {state.lastError}</p>}
         </div>
         <Ladder price={state.price} support={state.support} resistance={state.resistance} />
       </div>
-      <dl className="relative mt-6 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line pt-5 text-sm sm:grid-cols-4">
-        <Fig label="ATR 5m / 15m" value={`${p2(ind.atr5)} / ${p2(ind.atr15)}`} />
-        <Fig label="RSI 5m / 15m" value={`${ind.rsi5?.toFixed(0) ?? "–"} / ${ind.rsi15?.toFixed(0) ?? "–"}`} />
-        <Fig label="Stochastic K 5m" value={ind.stoch5?.toFixed(0) ?? "–"} />
-        <Fig label="CCI 5m" value={ind.cci5?.toFixed(0) ?? "–"} />
+      <dl className="relative mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-line pt-5 text-sm md:grid-cols-4">
+        <Fact label="Open signals" value={open === 0 ? "None" : String(open)} />
+        <Fact label="Last candle close" value={p2(state.price)} note={`read ${ist(state.readAt!)} IST`} warn={stale} />
+        <Fact label="Session" value={(!stale && state.session) || "–"} note={`15-minute trend ${state.trend15}`} />
+        <NewsPause events={events} now={now} />
+        <Fact label="Candle size (ATR) 5m / 15m" value={`${p2(ind.atr5)} / ${p2(ind.atr15)}`} />
+        <Fact label="RSI 5m / 15m" value={`${ind.rsi5?.toFixed(0) ?? "–"} / ${ind.rsi15?.toFixed(0) ?? "–"}`} />
+        <Fact label="Stochastic K 5m" value={ind.stoch5?.toFixed(0) ?? "–"} />
+        <Fact label="CCI 5m" value={ind.cci5?.toFixed(0) ?? "–"} />
       </dl>
     </section>
   );
 }
 
-function Fig({ label, value }: { label: string; value: string }) {
+function FrameCard({ tf, state, traded, now }: { tf: GoldTimeframe; state: GoldState; traded: boolean; now: Date }) {
+  const f = GOLD_FRAME[tf];
+  const v = state.frames[tf];
+  const w = state.windows[tf];
+  const active = inWindow(now, w);
+  const [riskFrom, riskTo] = f.risk.split(" to ").map(Number);
+  // Frames saved before the levels were added: the 5-minute ones are also in the main reading.
+  const low = v?.support ?? (tf === "5min" ? state.support : null);
+  const high = v?.resistance ?? (tf === "5min" ? state.resistance : null);
+  const atr = v?.atr ?? (tf === "5min" ? state.indicators.atr5 : null);
+  const watch = v?.trend === "up" ? "low" : v?.trend === "down" ? "high" : null;
   return (
-    <div>
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className="num mt-0.5 font-medium">{value}</dd>
-    </div>
+    <section className={`glass flex flex-col rounded-2xl p-5 ${v?.state === "signal" && active ? "ring-1 ring-accent/50" : ""}`} aria-label={`${f.label} reading`}>
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <h3 className="font-display text-xl font-semibold">{f.label}</h3>
+          <p className="text-xs text-muted">Candle closes in <CandleCountdown minutes={f.minutes} /></p>
+        </div>
+        <span className={`rounded-full px-2.5 py-1 text-xs ${active && traded ? "bg-gain/12 text-gain" : "bg-panel-2 text-muted"}`}>
+          {!w.on ? "Off" : !active ? "Outside your hours" : traded ? "Traded on MT5" : "Signal only"}
+        </span>
+      </div>
+      {!v ? (
+        <p className="text-sm text-muted">Read when its next candle closes.</p>
+      ) : (
+        <div className="grid gap-4">
+          {low != null && high != null && (
+            <LevelRange
+              low={low} high={high} lowName="Support" highName="Resistance" watch={watch} last={v.price} digits={2} buyLow
+              none="No clear trend, so only a stop-hunt reversal can give a signal." past="Price has gone past the level. The desk looks for a candle that turns back."
+            />
+          )}
+          <Checks
+            items={[
+              { ok: watch !== null, text: `${f.filter} trend: ${v.trend}${watch === "low" ? ", looking for buys" : watch === "high" ? ", looking for sells" : ""}` },
+              ...(atr != null ? [{ ok: atr <= f.atrMax, text: `Candle size ${atr.toFixed(1)}, limit ${f.atrMax}` }] : []),
+              { ok: v.state === "signal", text: v.state === "signal" ? "Turning candle at the level" : "No turning candle at the level yet" },
+            ]}
+          />
+          <p className="text-sm text-muted">{v.reason[0]?.toUpperCase()}{v.reason.slice(1)}. <span className="text-xs">Read {ist(v.at)} IST.</span></p>
+          <dl className="grid grid-cols-2 gap-3 border-t border-line pt-3 text-sm">
+            <Fact label="Risk at 0.01 lot" value={`$${riskFrom} to $${riskTo}`} />
+            <Fact label="Target 1 pays" value={`$${(riskFrom * 1.5).toFixed(1)} to $${(riskTo * 1.5).toFixed(1)}`} note="if all closed there" />
+          </dl>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -188,62 +246,31 @@ function Ladder({ price, support, resistance }: { price: number | null; support:
   );
 }
 
-function SignalCard({ s, mt5 }: { s: GoldSignal; mt5: ReturnType<typeof mt5Result> }) {
+function SignalCard({ s, mt5, trade, last }: { s: GoldSignal; mt5: ReturnType<typeof mt5Result>; trade: Mt5Trade | null; last: number | null }) {
   const buy = s.side === "buy";
-  const ladder = s.tp3 !== null;
-  const pts = (r: number) => (r * s.risk).toFixed(1);
+  const f = GOLD_FRAME[s.timeframe];
+  const targets = s.tp3 === null ? [s.tp1, s.tp2] : [s.tp1, s.tp2, s.tp3];
   const levels = [
-    { label: "Entry", value: s.entry, note: "the close of the signal candle" },
-    { label: "Stop", value: s.stop, note: `${s.risk.toFixed(1)} points, about ${(s.risk + COST).toFixed(1)} with costs` },
-    ...(ladder
-      ? [
-          { label: "First target", value: s.tp1, note: `+${pts(1.5)}: close 40%, stop to entry` },
-          { label: "Second target", value: s.tp2, note: `+${pts(2.5)}: close 30%, stop to the first target` },
-          { label: "Third target", value: s.tp3, note: `+${pts(4)}: close the last 30%` },
-        ]
-      : [
-          { label: "First target", value: s.tp1, note: `1R, nets about ${Math.max(s.risk - COST, 0).toFixed(1)}` },
-          { label: "Second target", value: s.tp2, note: `2R, nets about ${(2 * s.risk - COST).toFixed(1)}` },
-        ]),
+    { label: "Entry", value: p2(s.entry), note: "close of the signal candle" },
+    { label: "Stop", value: p2(s.stop), note: `$${s.risk.toFixed(2)} away, loses $${(s.risk * LOT_OUNCES).toFixed(2)}` },
+    ...targets.map((t, i) => ({
+      label: `Target ${i + 1}`,
+      value: p2(t),
+      note: s.tp3 === null ? `${i + 1}x the risk` : `close ${i === 2 ? "the last " : ""}${GOLD_LADDER[i].share * 100}%, ${GOLD_LADDER[i].r}x the risk`,
+    })),
   ];
   return (
-    <section className={`glass spotlight rounded-2xl p-5 ring-1 ${buy ? "ring-gain/40" : "ring-loss/40"}`} aria-label="Open signal">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-display text-2xl font-semibold">
-          <span className={buy ? "text-gain" : "text-loss"}>{buy ? "Buy" : "Sell"}</span> gold, {s.setup.toLowerCase()}
-        </h2>
-        <p className="text-sm text-muted">
-          {GOLD_FRAME[s.timeframe].label} chart, {s.confidence.toLowerCase()} confidence, candle of {istTime(s.candleAt)} IST
-        </p>
+    <section className={`glass spotlight rounded-2xl p-5 ring-1 md:p-6 ${buy ? "ring-gain/40" : "ring-loss/40"}`} aria-label={`Open ${f.label} signal`}>
+      <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-2xl font-semibold"><span className={buy ? "text-gain" : "text-loss"}>{buy ? "Buy" : "Sell"}</span> gold, {f.label}</h2>
+        <p className="text-sm text-muted">{s.setup}, {s.confidence.toLowerCase()} confidence. Candle of {ist(s.candleAt)} IST, closes within {f.life}</p>
       </div>
-      {mt5 && (
-        <p className={`mt-3 rounded-lg px-3 py-2 text-sm ${mt5.traded ? "bg-gain/10" : "bg-warn/10"}`}>
-          <span className={`font-medium ${mt5.traded ? "text-gain" : "text-warn"}`}>{mt5.traded ? "Traded on MT5 demo" : "Not traded on MT5 demo"}:</span> {mt5.text}
-        </p>
-      )}
-      <dl className={`mt-4 grid grid-cols-2 gap-3 ${ladder ? "md:grid-cols-5" : "md:grid-cols-4"}`}>
-        {levels.map((l) => (
-          <div key={l.label} className="rounded-xl bg-panel-2/60 px-3 py-2.5">
-            <dt className="text-xs text-muted">{l.label}</dt>
-            <dd className="num text-lg font-semibold">{p2(l.value)}</dd>
-            <dd className="text-xs text-muted">{l.note}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="mt-4 max-w-[75ch] text-sm">{s.reasoning}</p>
-      <ul className="mt-3 grid gap-1 text-sm sm:grid-cols-2">
-        {s.checklist.map((c) => (
-          <li key={c.check} className="flex gap-2">
-            <span className={c.ok ? "text-gain" : "text-loss"} aria-hidden>{c.ok ? "✓" : "✗"}</span>
-            <span className={c.ok ? "" : "text-loss"}>{c.check}{c.ok ? "" : " (risk)"}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-3 text-xs text-muted">
-        {ladder
-          ? `Hit every target and the trade makes ${(GOLD_LADDER.reduce((a, l) => a + l.share * l.r, 0)).toFixed(2)}R before costs; a stop after the first target still keeps 0.6R. Anything left after ${GOLD_FRAME[s.timeframe].life} closes at the market. Stop for the session after two losses in a row.`
-          : "Skill rules once in: move the stop to entry at +2.5 to +3 points; stop for the session after two losses in a row."}
-      </p>
+      <SignalLive s={{ ...s, targets, spread: trade?.spread ?? 0 }} last={last} units={LOT_OUNCES} digits={1} />
+      <LevelTiles levels={levels} />
+      <p className="mt-4 max-w-[75ch] text-sm"><span className="font-medium">Why:</span> {s.reasoning}</p>
+      {mt5 && <Mt5Line r={mt5} stopNow={trade?.sl == null ? null : p2(trade.sl)} />}
+      <div className="mt-4"><Checks items={s.checklist.map((c) => ({ ok: c.ok, text: c.check }))} /></div>
+      <p className="mt-4 text-xs text-muted">Amounts are for 0.01 lot{trade?.spread != null ? ", after your broker's spread" : ", before the spread"}. After target 1 the stop moves to entry.</p>
     </section>
   );
 }
@@ -266,7 +293,7 @@ function Timeframes({ state, now }: { state: GoldState; now: Date }) {
         and 1-hour charts come from the same Twelve Data request, so they use no extra credits. Signals outside your hours are still read and shown
         here, but not saved or pushed.
       </p>
-      <GoldFramesForm windows={state.windows} frames={state.frames} backtest={state.backtest} awake={awake} />
+      <GoldFramesForm windows={state.windows} backtest={state.backtest} awake={awake} />
     </Panel>
   );
 }
@@ -317,66 +344,63 @@ function Credits({ state, now }: { state: GoldState | null; now: Date }) {
   );
 }
 
-function Mt5Cell({ r }: { r: ReturnType<typeof mt5Result> }) {
-  if (!r) return <td className="px-2 py-2 text-muted">–</td>;
+function History({ closed, mt5, lessons, now }: { closed: GoldSignal[]; mt5: Mt5Trade[]; lessons: Map<string | undefined, PaperTrade>; now: Date }) {
+  const rs = closed.flatMap((s) => rOf(s) ?? []);
+  const wins = rs.filter((r) => r > 0).length;
+  const avg = rs.length ? rs.reduce((a, r) => a + r, 0) / rs.length : null;
+  const paid = closed.flatMap((s) => lessons.get(s.id)?.pnlUsd ?? []);
+  const net = paid.reduce((a, x) => a + x, 0);
+  const row = (s: GoldSignal) => <li key={s.id}><PastSignal s={s} mt5={mt5Result(s, mt5, now)} paper={lessons.get(s.id)} /></li>;
   return (
-    <td className="min-w-[200px] px-2 py-2 text-xs">
-      {r.traded ? r.text : <><span className="font-medium text-warn">Not traded.</span> <span className="text-muted">{r.text}</span></>}
-    </td>
+    <Panel title="Past signals" aside={<Link href="/gold-account" className="text-xs text-accent">Gold account</Link>}>
+      {closed.length === 0 ? (
+        <Empty>No finished signals yet. When one closes, its levels, result and lesson appear here.</Empty>
+      ) : (
+        <>
+          <div className="mb-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <Stat label="Finished" value={closed.length} />
+            <Stat label="Won" value={rs.length ? `${Math.round((wins / rs.length) * 100)}%` : "–"} sub={`${wins} of ${rs.length}`} />
+            <Stat label="Paper profit" value={paid.length ? <span className={tone(net)}>{usd(net)}</span> : "–"} sub={`${paid.length} paper trades, after spread`} />
+            <Stat label="Average result" value={avg === null ? "–" : <span className={tone(avg)}>{rText(avg)}</span>} sub="of the risk, before spread" />
+          </div>
+          <ul className="divide-y divide-line border-t border-line">{closed.slice(0, 15).map(row)}</ul>
+          {closed.length > 15 && (
+            <details className="group/more border-t border-line">
+              <summary className="cursor-pointer list-none py-3 text-sm text-accent">
+                <span className="group-open/more:hidden">Show {closed.length - 15} older signals</span>
+                <span className="hidden group-open/more:inline">Hide older signals</span>
+              </summary>
+              <ul className="divide-y divide-line">{closed.slice(15).map(row)}</ul>
+            </details>
+          )}
+        </>
+      )}
+    </Panel>
   );
 }
 
-function History({ signals, mt5, now }: { signals: GoldSignal[]; mt5: Mt5Trade[]; now: Date }) {
-  const settled = signals.filter((s) => s.outcome !== "open" && rOf(s) !== null);
-  const wins = settled.filter((s) => (rOf(s) ?? 0) > 0).length;
-  const net = settled.reduce((a, s) => a + (rOf(s) ?? 0) * s.risk - COST, 0);
+function PastSignal({ s, mt5, paper }: { s: GoldSignal; mt5: ReturnType<typeof mt5Result>; paper: PaperTrade | undefined }) {
+  const r = rOf(s);
+  const pnl = paper?.pnlUsd ?? null;
+  const levels: [string, number][] = [["Entry", s.entry], ["Stop", s.stop], ["Target 1", s.tp1], ["Target 2", s.tp2], ...(s.tp3 === null ? [] : [["Target 3", s.tp3] as [string, number]])];
+  const lesson = paper?.status === "closed" ? patternOf(paper) : null;
   return (
-    <Panel
-      title="Signal history"
-      aside={settled.length ? <span className="text-xs text-muted">{wins} of {settled.length} closed ahead; about <span className={`num ${net >= 0 ? "text-gain" : "text-loss"}`}>{net >= 0 ? "+" : ""}{net.toFixed(1)}</span> points after costs</span> : null}
+    <SignalRow
+      side={s.side}
+      title={<>at <span className="num">{p2(s.entry)}</span><span className="text-muted"> {GOLD_FRAME[s.timeframe].label}, {s.setup.toLowerCase()}</span></>}
+      detail={`${OUTCOME[s.outcome]}, ${ist(s.candleAt)} IST`}
+      money={pnl !== null ? usd(pnl) : r === null ? "–" : rText(r)}
+      moneyClass={tone(pnl ?? r)}
+      sub={pnl !== null && r !== null ? `${rText(r)} risk` : undefined}
     >
-      {signals.length === 0 ? (
-        <Empty>No signals yet. Most 5-minute closes end in no trade; when one matches, it appears here and on your phone if push is on in Alerts.</Empty>
-      ) : (
-        <div className="-mx-2 overflow-x-auto">
-          <table className="w-full min-w-[900px] text-sm">
-            <thead className="text-left text-xs text-muted">
-              <tr>
-                <th className="px-2 py-2 font-normal">When (IST)</th>
-                <th className="px-2 py-2 font-normal">Chart</th>
-                <th className="px-2 py-2 font-normal">Signal</th>
-                <th className="px-2 py-2 text-right font-normal">Entry</th>
-                <th className="px-2 py-2 text-right font-normal">Stop</th>
-                <th className="px-2 py-2 text-right font-normal">Targets</th>
-                <th className="px-2 py-2 font-normal">Confidence</th>
-                <th className="px-2 py-2 font-normal">Result</th>
-                <th className="px-2 py-2 font-normal">MT5 demo</th>
-              </tr>
-            </thead>
-            <tbody>
-              {signals.map((s) => (
-                <tr key={s.id} className="border-t border-line">
-                  <td className="num px-2 py-2 text-muted">{istDay(s.candleAt)} {istTime(s.candleAt)}</td>
-                  <td className="px-2 py-2 text-muted">{GOLD_FRAME[s.timeframe].label}</td>
-                  <td className="px-2 py-2">
-                    <span className={s.side === "buy" ? "text-gain" : "text-loss"}>{s.side === "buy" ? "Buy" : "Sell"}</span> {s.setup}
-                  </td>
-                  <td className="num px-2 py-2 text-right">{p2(s.entry)}</td>
-                  <td className="num px-2 py-2 text-right">{p2(s.stop)}</td>
-                  <td className="num px-2 py-2 text-right">{p2(s.tp1)} / {p2(s.tp2)}{s.tp3 !== null ? ` / ${p2(s.tp3)}` : ""}</td>
-                  <td className="px-2 py-2">{s.confidence}</td>
-                  <td className={`px-2 py-2 ${OUTCOME[s.outcome].tone}`}>
-                    {OUTCOME[s.outcome].label}
-                    {s.outcome !== "open" && rOf(s) !== null ? <span className="num text-muted">, {fmtR(rOf(s)!)}</span> : null}
-                  </td>
-                  <Mt5Cell r={mt5Result(s, mt5, now)} />
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Panel>
+      <dl className="grid grid-cols-3 gap-3 sm:grid-cols-5">
+        {levels.map(([l, n]) => <Fact key={l} label={l} value={p2(n)} />)}
+      </dl>
+      <p><span className="font-medium">Why:</span> {s.reasoning}</p>
+      {lesson && <p><span className="font-medium">{lesson.title}:</span> {(paper!.lessonBy === "claude" && paper!.learned) || lesson.meaning}</p>}
+      {mt5 && <p><span className="font-medium">{mt5.traded ? "MT5 demo" : "Not traded on MT5 demo"}:</span> {mt5.text}</p>}
+      <p className="text-xs text-muted">{s.confidence} confidence{s.outcomeAt ? `. Closed ${ist(s.outcomeAt)} IST` : ""}</p>
+    </SignalRow>
   );
 }
 

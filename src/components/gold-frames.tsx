@@ -9,7 +9,6 @@ import {
   type GoldBacktest,
   type GoldBacktestFrame,
   type GoldBacktestHours,
-  type GoldFrameState,
   type GoldTimeframe,
   type GoldWindow,
   type GoldWindows,
@@ -17,20 +16,17 @@ import {
 
 type Result = { ok: boolean; message: string } | null;
 
-const DOT: Record<string, string> = { signal: "bg-gain", watching: "bg-warn", neutral: "bg-muted", "no-trade": "bg-loss", closed: "bg-muted" };
 const FEW = 10; // fewer trades than this in a block: too few to judge
 
 const fmtR = (r: number) => `${r > 0 ? "+" : ""}${r.toFixed(2)}`;
 
-/** Each timeframe's switch and IST hours, its latest reading, and how it did by time of day in the backtest. */
+/** Each timeframe's switch and IST hours, and how it did by time of day in the backtest. */
 export function GoldFramesForm({
   windows,
-  frames,
   backtest,
   awake,
 }: {
   windows: GoldWindows;
-  frames: Partial<Record<GoldTimeframe, GoldFrameState>>;
   backtest: GoldBacktest | null;
   /** IST hours the worker runs today (04:00-20:30 New York, weekdays). */
   awake: GoldWindow;
@@ -43,7 +39,6 @@ export function GoldFramesForm({
       <ul className="grid gap-5">
         {GOLD_TIMEFRAMES.map((tf) => {
           const f = GOLD_FRAME[tf];
-          const now = frames[tf];
           const bt = backtest?.frames[tf];
           return (
             <li key={tf} className="grid gap-3 border-t border-line pt-4 first:border-t-0 first:pt-0 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] lg:gap-6">
@@ -66,17 +61,6 @@ export function GoldFramesForm({
                   </label>
                   <span className="pb-2 text-xs text-muted">{w[tf].on && w[tf].from === w[tf].to ? "Same times: all day" : ""}</span>
                 </div>
-                {now ? (
-                  <p className="flex items-start gap-2 text-xs">
-                    <span className={`mt-1 size-2 shrink-0 rounded-full ${DOT[now.state] ?? "bg-muted"}`} aria-hidden />
-                    <span className="min-w-0">
-                      <span className="text-muted">Latest reading: </span>
-                      {now.reason}
-                    </span>
-                  </p>
-                ) : (
-                  <p className="text-xs text-muted">Not read yet: the worker reads it at the next {f.label} close.</p>
-                )}
               </div>
               <Hours tf={tf} bt={bt ?? null} cost={backtest?.cost ?? 1} w={w[tf]} awake={awake} />
             </li>

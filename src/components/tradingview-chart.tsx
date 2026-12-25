@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { BTC_FRAME, BTC_TIMEFRAMES, type BtcTimeframe } from "@/lib/btc";
 
 const SCRIPT = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
-const INTERVAL: Record<BtcTimeframe, string> = { "5min": "5", "15min": "15", "1h": "60", "4h": "240" };
+const FRAMES = { "5m": "5", "15m": "15", "1h": "60", "4h": "240" };
+const MARKET = {
+  btc: { symbol: "COINBASE:BTCUSD", name: "Bitcoin", about: "Bitcoin in US dollars on Coinbase.", href: "https://www.tradingview.com/symbols/BTCUSD/?exchange=COINBASE" },
+  gold: { symbol: "OANDA:XAUUSD", name: "gold", about: "Spot gold in US dollars, OANDA's price.", href: "https://www.tradingview.com/symbols/XAUUSD/?exchange=OANDA" },
+};
 
 const watchTheme = (cb: () => void) => {
   const o = new MutationObserver(cb);
@@ -13,9 +16,10 @@ const watchTheme = (cb: () => void) => {
 };
 const readTheme = () => (document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");
 
-/** TradingView's own live Bitcoin chart, on the timeframe picked above it. */
-export function BtcChart() {
-  const [tf, setTf] = useState<BtcTimeframe>("5min");
+/** TradingView's own live chart, on the timeframe picked above it. */
+export function TradingViewChart({ market }: { market: keyof typeof MARKET }) {
+  const { symbol, name, about, href } = MARKET[market];
+  const [tf, setTf] = useState<keyof typeof FRAMES>("5m");
   const [failed, setFailed] = useState(false);
   const theme = useSyncExternalStore(watchTheme, readTheme, () => null);
   const box = useRef<HTMLDivElement>(null);
@@ -34,7 +38,7 @@ export function BtcChart() {
       script.onload = () => setFailed(false);
       script.onerror = () => setFailed(true);
       script.textContent = JSON.stringify({
-        autosize: true, symbol: "COINBASE:BTCUSD", interval: INTERVAL[tf], timezone: "Asia/Kolkata", theme, style: "1", locale: "en",
+        autosize: true, symbol, interval: FRAMES[tf], timezone: "Asia/Kolkata", theme, style: "1", locale: "en",
         allow_symbol_change: false, hide_side_toolbar: true, calendar: false, support_host: "https://www.tradingview.com",
       });
       el.replaceChildren(holder, script);
@@ -43,14 +47,14 @@ export function BtcChart() {
       clearTimeout(t);
       el.replaceChildren();
     };
-  }, [tf, theme]);
+  }, [tf, theme, symbol]);
 
   return (
-    <section className="glass rounded-2xl p-3 sm:p-5" aria-label="Live Bitcoin chart">
+    <section className="glass rounded-2xl p-3 sm:p-5" aria-label={`Live ${name} chart`}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className="section-label">Live chart</h2>
         <div role="group" aria-label="Chart timeframe" className="flex gap-1 rounded-full bg-panel-2 p-1">
-          {BTC_TIMEFRAMES.map((k) => (
+          {(Object.keys(FRAMES) as (keyof typeof FRAMES)[]).map((k) => (
             <button
               key={k}
               type="button"
@@ -58,7 +62,7 @@ export function BtcChart() {
               onClick={() => setTf(k)}
               className={`rounded-full px-3 py-1.5 text-xs transition-colors ${tf === k ? "bg-accent/15 font-medium text-ink ring-1 ring-accent/40" : "text-muted hover:text-ink"}`}
             >
-              {BTC_FRAME[k].short}
+              {k}
             </button>
           ))}
         </div>
@@ -72,8 +76,8 @@ export function BtcChart() {
         )}
       </div>
       <p className="mt-2 text-xs text-muted">
-        Bitcoin in US dollars on Coinbase.{" "}
-        <a href="https://www.tradingview.com/symbols/BTCUSD/?exchange=COINBASE" target="_blank" rel="noopener nofollow" className="text-accent">
+        {about}{" "}
+        <a href={href} target="_blank" rel="noopener nofollow" className="text-accent">
           Chart by TradingView
         </a>
       </p>

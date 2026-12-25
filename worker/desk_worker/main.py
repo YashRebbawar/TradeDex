@@ -462,7 +462,8 @@ def _keep(job: GoldJob, reading: goldmod.Reading, win: dict, tf: str, now: datet
     if sig:
         job.contexts[tf] = ctx
     job.frames[tf] = {"at": now.isoformat(), "state": reading.state, "reason": reading.reason + note,
-                      "price": reading.price, "trend": reading.trend15}
+                      "price": reading.price, "trend": reading.trend15, "support": reading.support,
+                      "resistance": reading.resistance, "atr": reading.indicators.get("atr5")}
     return sig
 
 

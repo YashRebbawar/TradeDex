@@ -4,14 +4,15 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { Empty, LoadingBlock, PageHeader, Panel, Stat } from "@/components/ui";
 import { LiveRefresh } from "@/components/live-refresh";
-import { BtcCountdown, BtcLiveProvider, BtcPrice, BtcRange, BtcSignalLive } from "@/components/btc-live";
-import { BtcChart } from "@/components/tradingview-chart";
+import { CandleCountdown, LevelRange, LivePrice, MarketLiveProvider, SignalLive } from "@/components/market-live";
+import { Checks, Fact, LevelTiles, Mt5Line, NewsPause, SignalRow } from "@/components/signal-bits";
+import { TradingViewChart } from "@/components/tradingview-chart";
 import { ist, tone, usd } from "@/components/gold-account-ui";
 import { getBtc, type BtcMood, type BtcState, type BtcView } from "@/lib/data/btc";
 import { BTC_FRAME, BTC_LADDER, BTC_LOTS, BTC_TIMEFRAMES, type BtcSignal, type BtcTimeframe } from "@/lib/btc";
 import { mt5Result, type Mt5Result } from "@/lib/gold-mt5";
 import { listMacroEvents } from "@/lib/data/calendars";
-import { blockWindow, type MacroEvent } from "@/lib/calendar";
+import type { MacroEvent } from "@/lib/calendar";
 
 export const metadata: Metadata = { title: "Bitcoin signals" };
 
@@ -43,7 +44,7 @@ async function BtcContent() {
   const open = signals.filter((s) => s.outcome === "open");
   const closed = signals.filter((s) => s.outcome !== "open");
   return (
-    <BtcLiveProvider>
+    <MarketLiveProvider url="/btc/live">
       <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
         {demo && <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">Demo data, made up. Prices and signals here are samples.</p>}
         {state?.lastError && <p role="alert" className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn">Last read failed, trying again: {state.lastError}</p>}
@@ -51,7 +52,7 @@ async function BtcContent() {
         {open.map((s) => (
           <SignalCard key={s.id} s={s} mt5={mt5Result(s, mt5.trades, now)} stopNow={mt5.trades.find((t) => t.signalId === s.id && t.status === "open")?.sl ?? null} last={state?.price ?? null} />
         ))}
-        <BtcChart />
+        <TradingViewChart market="btc" />
         {state?.readAt ? (
           <section aria-labelledby="waiting">
             <h2 id="waiting" className="section-label mb-3 mt-2">What the bot is waiting for</h2>
@@ -72,48 +73,25 @@ async function BtcContent() {
           estimates. Signals follow fixed rules and are not a forecast or advice.
         </p>
       </div>
-    </BtcLiveProvider>
+    </MarketLiveProvider>
   );
 }
 
 function Hero({ state, open, events, now }: { state: BtcState | null; open: number; events: MacroEvent[] | null; now: Date }) {
   const stale = !state?.readAt || now.getTime() - new Date(state.readAt).getTime() > STALE_MS;
-  const next = (events ?? [])
-    .filter((e) => e.timeKnown && (e.top || e.kind === "policy_rate"))
-    .map((e) => {
-      const [before, after] = blockWindow(e);
-      const t = new Date(e.at).getTime();
-      return { name: e.name, from: new Date(t - before * 60_000), to: new Date(t + after * 60_000) };
-    })
-    .filter((e) => e.to > now)
-    .sort((a, b) => a.from.getTime() - b.from.getTime())[0];
   return (
     <section className="glass spotlight rounded-[24px] p-5 md:p-7" aria-label="Bitcoin now">
       <div className="grid gap-6 md:grid-cols-[1fr_minmax(0,20rem)] md:items-center">
-        <BtcPrice broker={state?.price ?? null} />
+        <LivePrice fallback={state?.price ?? null} fallbackName="Broker's last price" />
         {state?.mood ? <Mood mood={state.mood} /> : <p className="text-sm text-muted">The market mood appears after the next full hour.</p>}
       </div>
       <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-line pt-5 text-sm md:grid-cols-4">
         <Fact label="Open signals" value={open === 0 ? "None" : String(open)} />
         <Fact label="Broker's price" value={state?.price == null ? "–" : price(state.price)} note={state?.spread == null ? undefined : `spread $${state.spread.toFixed(2)}`} />
         <Fact label="Last read" value={state?.readAt ? `${ist(state.readAt)} IST` : "Not yet"} warn={stale} note={stale && state?.readAt ? "out of date" : undefined} />
-        <Fact
-          label="Next news pause"
-          value={events === null ? "Unknown" : next ? `${ist(next.from.toISOString())} IST` : "None this week"}
-          note={next ? `${next.name}, no new signals until ${ist(next.to.toISOString()).split(", ").pop()}` : undefined}
-        />
+        <NewsPause events={events} now={now} />
       </dl>
     </section>
-  );
-}
-
-function Fact({ label, value, note, warn = false }: { label: string; value: string; note?: string; warn?: boolean }) {
-  return (
-    <div>
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className={`num mt-0.5 font-medium ${warn ? "text-warn" : ""}`}>{value}</dd>
-      {note && <dd className="text-xs text-muted">{note}</dd>}
-    </div>
   );
 }
 
@@ -151,7 +129,7 @@ function FrameCard({ tf, v, traded, last, balance }: { tf: BtcTimeframe; v: BtcV
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
           <h3 className="font-display text-xl font-semibold">{f.label}</h3>
-          <p className="text-xs text-muted">Candle closes in <BtcCountdown minutes={f.minutes} /></p>
+          <p className="text-xs text-muted">Candle closes in <CandleCountdown minutes={f.minutes} /></p>
         </div>
         <span className={`rounded-full px-2.5 py-1 text-xs ${traded ? "bg-gain/12 text-gain" : "bg-panel-2 text-muted"}`}>{traded ? "Traded on MT5" : "Signal only"}</span>
       </div>
@@ -159,16 +137,12 @@ function FrameCard({ tf, v, traded, last, balance }: { tf: BtcTimeframe; v: BtcV
         <p className="text-sm text-muted">{v?.reason ?? "Read when its next candle closes."}</p>
       ) : (
         <div className="grid gap-4">
-          <BtcRange low={v.low} high={v.high} trend={v.trend} last={last} />
-          <ul className="grid gap-1.5 text-sm">
-            {checks.map((c) => (
-              <li key={c.text} className="flex gap-2">
-                <span className={c.ok ? "text-gain" : "text-muted"} aria-hidden>{c.ok ? "✓" : "○"}</span>
-                <span className="sr-only">{c.ok ? "Met:" : "Not met:"}</span>
-                <span className={c.ok ? "" : "text-muted"}>{c.text}</span>
-              </li>
-            ))}
-          </ul>
+          <LevelRange
+            low={v.low} high={v.high} lowName="Sell level" highName="Buy level" last={last}
+            watch={v.trend === "up" ? "high" : v.trend === "down" ? "low" : null}
+            none="No clear trend, so neither level counts now." past="Price is past the level. The candle must close there."
+          />
+          <Checks items={checks} />
           <p className="text-sm text-muted">{v.reason}</p>
           {risk && (
             <dl className="grid grid-cols-3 gap-3 border-t border-line pt-3 text-sm">
@@ -199,23 +173,10 @@ function SignalCard({ s, mt5, stopNow, last }: { s: BtcSignal; mt5: Mt5Result | 
         <h2 className="font-display text-2xl font-semibold"><span className={buy ? "text-gain" : "text-loss"}>{buy ? "Buy" : "Sell"}</span> Bitcoin, {f.label}</h2>
         <p className="text-sm text-muted">Given {ist(s.createdAt)} IST, closes within {f.life}</p>
       </div>
-      <BtcSignalLive s={s} last={last} />
-      <dl className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-5">
-        {levels.map((l) => (
-          <div key={l.label} className="rounded-xl bg-panel-2/60 px-3 py-2.5">
-            <dt className="text-xs text-muted">{l.label}</dt>
-            <dd className="num text-lg font-semibold">{price(l.value)}</dd>
-            <dd className="text-xs text-muted">{l.note}</dd>
-          </div>
-        ))}
-      </dl>
+      <SignalLive s={{ ...s, targets: s.tp }} last={last} units={BTC_LOTS} />
+      <LevelTiles levels={levels.map((l) => ({ ...l, value: price(l.value) }))} />
       <p className="mt-4 max-w-[75ch] text-sm"><span className="font-medium">Why:</span> {s.reasoning}</p>
-      {mt5 && (
-        <p className="mt-2 text-sm">
-          <span className={`font-medium ${mt5.traded ? "text-gain" : "text-warn"}`}>{mt5.traded ? "Traded on MT5 demo:" : "Not traded on MT5 demo:"}</span> {mt5.text}
-          {stopNow !== null && <>, stop now at <span className="num">{price(stopNow)}</span></>}
-        </p>
-      )}
+      {mt5 && <Mt5Line r={mt5} stopNow={stopNow === null ? null : price(stopNow)} />}
     </section>
   );
 }
@@ -252,32 +213,21 @@ function History({ closed, result }: { closed: BtcSignal[]; result: (s: BtcSigna
 function PastSignal({ s, mt5 }: { s: BtcSignal; mt5: Mt5Result | null }) {
   const levels: [string, number][] = [["Entry", s.entry], ["Stop", s.stop], ["Target 1", s.tp[0]], ["Target 2", s.tp[1]], ["Target 3", s.tp[2]]];
   return (
-    <details className="group">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm">
-        <span className="min-w-0">
-          <span className="block">
-            <span className={`font-medium ${s.side === "buy" ? "text-gain" : "text-loss"}`}>{s.side === "buy" ? "Buy" : "Sell"}</span> at <span className="num">{price(s.entry)}</span>
-            <span className="text-muted"> {BTC_FRAME[s.timeframe].label}</span>
-          </span>
-          <span className="block text-xs text-muted">{RESULT[s.outcome]}, {ist(s.createdAt)} IST</span>
-        </span>
-        <span className="flex shrink-0 items-center gap-3">
-          <span className="text-right">
-            <span className={`num block font-medium ${tone(s.pnlUsd)}`}>{s.pnlUsd === null ? "–" : usd(s.pnlUsd)}</span>
-            {s.resultR !== null && <span className="num block text-xs text-muted">{rText(s.resultR)}</span>}
-          </span>
-          <span aria-hidden className="size-2 rotate-45 border-b-2 border-r-2 border-muted transition-transform group-open:-rotate-135" />
-        </span>
-      </summary>
-      <div className="mb-3 grid gap-3 rounded-xl bg-panel-2/60 p-4 text-sm">
-        <dl className="grid grid-cols-3 gap-3 sm:grid-cols-5">
-          {levels.map(([l, n]) => <Fact key={l} label={l} value={price(n)} />)}
-        </dl>
-        <p><span className="font-medium">Why:</span> {s.reasoning}</p>
-        {s.lesson && <p><span className="font-medium">{s.pattern}:</span> {s.lesson}</p>}
-        {mt5 && <p><span className="font-medium">MT5 demo:</span> {mt5.text}</p>}
-        {s.outcomeAt && <p className="text-xs text-muted">Closed {ist(s.outcomeAt)} IST</p>}
-      </div>
-    </details>
+    <SignalRow
+      side={s.side}
+      title={<>at <span className="num">{price(s.entry)}</span><span className="text-muted"> {BTC_FRAME[s.timeframe].label}</span></>}
+      detail={`${RESULT[s.outcome]}, ${ist(s.createdAt)} IST`}
+      money={s.pnlUsd === null ? "–" : usd(s.pnlUsd)}
+      moneyClass={tone(s.pnlUsd)}
+      sub={s.resultR === null ? undefined : rText(s.resultR)}
+    >
+      <dl className="grid grid-cols-3 gap-3 sm:grid-cols-5">
+        {levels.map(([l, n]) => <Fact key={l} label={l} value={price(n)} />)}
+      </dl>
+      <p><span className="font-medium">Why:</span> {s.reasoning}</p>
+      {s.lesson && <p><span className="font-medium">{s.pattern}:</span> {s.lesson}</p>}
+      {mt5 && <p><span className="font-medium">MT5 demo:</span> {mt5.text}</p>}
+      {s.outcomeAt && <p className="text-xs text-muted">Closed {ist(s.outcomeAt)} IST</p>}
+    </SignalRow>
   );
 }

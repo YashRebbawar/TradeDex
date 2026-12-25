@@ -37,10 +37,11 @@ export const BTC_LOTS = 0.01;
 /** What closes at each target, and how far away it is in multiples of the risk (gold.LADDER in the worker). */
 export const BTC_LADDER = [{ share: 40, r: 1.5 }, { share: 30, r: 2.5 }, { share: 30, r: 4 }] as const;
 
-/** An open signal's result at this price: multiples of its risk, and dollars at 0.01 lot after the spread. */
-export function liveResult(s: Pick<BtcSignal, "side" | "entry" | "risk" | "spread">, price: number): { r: number; usd: number } {
+/** An open signal's result at this price: multiples of its risk, and dollars after the spread. `units` is the dollars
+ *  each $1 of price movement makes: 0.01 for 0.01 lot of Bitcoin, 1 for 0.01 lot of gold. */
+export function liveResult(s: Pick<BtcSignal, "side" | "entry" | "risk" | "spread">, price: number, units: number = BTC_LOTS): { r: number; usd: number } {
   const move = (price - s.entry) * (s.side === "buy" ? 1 : -1);
-  return { r: move / s.risk, usd: (move - s.spread) * BTC_LOTS };
+  return { r: move / s.risk, usd: (move - s.spread) * units };
 }
 
 export const isBtcTimeframe = (x: unknown): x is BtcTimeframe => BTC_TIMEFRAMES.includes(x as BtcTimeframe);

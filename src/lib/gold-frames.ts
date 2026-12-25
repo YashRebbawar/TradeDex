@@ -4,10 +4,10 @@
 export const GOLD_TIMEFRAMES = ["5min", "15min", "1h"] as const;
 export type GoldTimeframe = (typeof GOLD_TIMEFRAMES)[number];
 
-export const GOLD_FRAME: Record<GoldTimeframe, { label: string; filter: string; risk: string; life: string }> = {
-  "5min": { label: "5-minute", filter: "15-minute", risk: "5 to 8", life: "4 hours" },
-  "15min": { label: "15-minute", filter: "1-hour", risk: "9 to 14", life: "12 hours" },
-  "1h": { label: "1-hour", filter: "4-hour", risk: "18 to 28", life: "48 hours" },
+export const GOLD_FRAME: Record<GoldTimeframe, { label: string; minutes: number; atrMax: number; filter: string; risk: string; life: string }> = {
+  "5min": { label: "5-minute", minutes: 5, atrMax: 8, filter: "15-minute", risk: "5 to 8", life: "4 hours" },
+  "15min": { label: "15-minute", minutes: 15, atrMax: 14, filter: "1-hour", risk: "9 to 14", life: "12 hours" },
+  "1h": { label: "1-hour", minutes: 60, atrMax: 28, filter: "4-hour", risk: "18 to 28", life: "48 hours" },
 };
 
 export type GoldWindow = { on: boolean; from: string; to: string };
@@ -67,7 +67,7 @@ export function blockCover(w: GoldWindow, from: string, to: string): number {
   return n / ((b - a) / 15);
 }
 
-export type GoldFrameState = { at: string; state: string; reason: string; price: number | null; trend: string };
+export type GoldFrameState = { at: string; state: string; reason: string; price: number | null; trend: string; support?: number | null; resistance?: number | null; atr?: number | null };
 
 export type GoldBacktestHours = { from: string; to: string; n: number; ahead: number | null; r: number | null };
 export type GoldBacktestFrame = {

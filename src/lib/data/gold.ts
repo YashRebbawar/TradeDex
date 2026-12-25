@@ -182,9 +182,9 @@ function demoGold(now: Date): { state: GoldState; signals: GoldSignal[] } {
       creditsDay: now.toISOString().slice(0, 10), creditsUsed: 142, creditsCap: demoCap, exhaustedUntil: null, pace: 1, lastError: null,
       windows: demoWindows,
       frames: {
-        "5min": { at: t(0), state: "watching", reason: "price 3647.72 is within 2 points of 3645.90: waiting for a rejection candle", price: 3647.72, trend: "down" },
-        "15min": { at: t(5), state: "neutral", reason: "no clear level within 3.5 points", price: 3648.1, trend: "down" },
-        "1h": { at: t(45), state: "neutral", reason: "4-hour trend is sideways: no trend to trade with", price: 3651.3, trend: "sideways" },
+        "5min": { at: t(0), state: "watching", reason: "price 3647.72 is within 2 points of 3645.90: waiting for a rejection candle", price: 3647.72, trend: "down", support: 3645.9, resistance: 3653.4, atr: 3.21 },
+        "15min": { at: t(5), state: "neutral", reason: "no clear level within 3.5 points", price: 3648.1, trend: "down", support: 3641.2, resistance: 3659.8, atr: 5.9 },
+        "1h": { at: t(45), state: "neutral", reason: "Price is between levels: the skill's default is no trade", price: 3651.3, trend: "flat", support: 3630.5, resistance: 3672, atr: 11.4 },
       },
       backtest: demoBacktest(now),
     },
@@ -241,6 +241,7 @@ export async function setGoldCap(cap: number): Promise<void> {
 
 export type PaperTrade = {
   id: string;
+  signalId?: string;
   timeframe?: GoldTimeframe;
   side: "buy" | "sell";
   setup: string;
@@ -272,7 +273,7 @@ export const PAPER_START = 100;
 
 function paperFromRow(r: Row): PaperTrade {
   return {
-    id: String(r.id), timeframe: (r.timeframe as GoldTimeframe) ?? "5min", side: r.side as PaperTrade["side"], setup: String(r.setup), openedAt: String(r.opened_at),
+    id: String(r.id), signalId: String(r.signal_id), timeframe: (r.timeframe as GoldTimeframe) ?? "5min", side: r.side as PaperTrade["side"], setup: String(r.setup), openedAt: String(r.opened_at),
     entry: Number(r.entry), spread: Number(r.spread), lots: Number(r.lots), riskUsd: Number(r.risk_usd),
     status: r.status as PaperTrade["status"], closedAt: (r.closed_at as string) ?? null, result: (r.result as PaperTrade["result"]) ?? null,
     r: num(r.r), pnlUsd: num(r.pnl_usd), mae: num(r.mae), mfe: num(r.mfe), minutes: num(r.minutes),
@@ -287,9 +288,9 @@ function demoPaper(now: Date): Paper {
   const base = { lots: 0.01, spread: 0.22, tags: [] as string[], lessonBy: "claude" as const };
   const trades: PaperTrade[] = [
     { ...base, id: "p0", side: "sell", setup: "Resistance rejection", openedAt: t(0.5), entry: 3662.4, riskUsd: 5.22, status: "open", closedAt: null, result: null, r: null, pnlUsd: null, mae: null, mfe: null, minutes: null, context: { session: "London-New York overlap", ist_block: "18:00-21:00", trend: "down", with_trend: true }, wentWell: null, wentWrong: null, learned: null, lessonBy: null },
-    { ...base, id: "p1", side: "sell", setup: "Stop-hunt reversal", openedAt: t(5), entry: 3671.1, riskUsd: 7.02, status: "closed", closedAt: t(4.2), result: "tp2", r: 1.8, pnlUsd: 12.02, mae: 1.1, mfe: 17.4, minutes: 48, context: { session: "London", ist_block: "15:00-18:00", trend: "down", with_trend: true }, tags: ["clean_entry"], wentWell: "Reached the second target in 48 minutes for +$12.02. Clean entry: only 1.1 points against.", wentWrong: "The last 30% gave back 3 points before the stop at the first target.", learned: "Stop-hunt reversals with the trend in London are 3 for 3 so far (+$27): too few to call yet." },
-    { ...base, id: "p2", side: "buy", setup: "Support bounce", openedAt: t(26), entry: 3684, riskUsd: 5.32, spread: 0.32, status: "closed", closedAt: t(25.8), result: "stop", r: -1, pnlUsd: -5.32, mae: 5.6, mfe: 0.8, minutes: 10, context: { session: "Asian", ist_block: "03:00-06:00", trend: "up", with_trend: true }, tags: ["wrong_direction", "quick_stop", "asia"], wentWell: "It was with the 15-minute trend, so the setup followed the rules.", wentWrong: "Price never moved its way (best +0.8) and the stop went in 10 minutes. The Asian spread ($0.32) added $0.32.", learned: "Support bounces in the Asian hours: 4 of 11 ahead, -$19 so far. 19 more trades and the review can judge a block." },
-    { ...base, id: "p3", side: "sell", setup: "Resistance rejection", openedAt: t(29), entry: 3690.6, riskUsd: 5.62, status: "closed", closedAt: t(28.1), result: "tp1", r: 0.6, pnlUsd: 3.02, mae: 2.4, mfe: 9.1, minutes: 55, context: { session: "London-New York overlap", ist_block: "18:00-21:00", trend: "down", with_trend: true }, tags: [], wentWell: "Reached the first target; moving the stop to entry kept +$3.02.", wentWrong: "It stalled 0.6 points short of the second target.", learned: "Worked as the rules expect." },
+    { ...base, id: "p1", signalId: "demo-gold-1", side: "sell", setup: "Stop-hunt reversal", openedAt: t(5), entry: 3671.1, riskUsd: 7.02, status: "closed", closedAt: t(4.2), result: "tp2", r: 1.8, pnlUsd: 12.02, mae: 1.1, mfe: 17.4, minutes: 48, context: { session: "London", ist_block: "15:00-18:00", trend: "down", with_trend: true }, tags: ["clean_entry"], wentWell: "Reached the second target in 48 minutes for +$12.02. Clean entry: only 1.1 points against.", wentWrong: "The last 30% gave back 3 points before the stop at the first target.", learned: "Stop-hunt reversals with the trend in London are 3 for 3 so far (+$27): too few to call yet." },
+    { ...base, id: "p2", signalId: "demo-gold-2", side: "buy", setup: "Support bounce", openedAt: t(26), entry: 3684, riskUsd: 5.32, spread: 0.32, status: "closed", closedAt: t(25.8), result: "stop", r: -1, pnlUsd: -5.32, mae: 5.6, mfe: 0.8, minutes: 10, context: { session: "Asian", ist_block: "03:00-06:00", trend: "up", with_trend: true }, tags: ["wrong_direction", "quick_stop", "asia"], wentWell: "It was with the 15-minute trend, so the setup followed the rules.", wentWrong: "Price never moved its way (best +0.8) and the stop went in 10 minutes. The Asian spread ($0.32) added $0.32.", learned: "Support bounces in the Asian hours: 4 of 11 ahead, -$19 so far. 19 more trades and the review can judge a block." },
+    { ...base, id: "p3", signalId: "demo-gold-3", side: "sell", setup: "Resistance rejection", openedAt: t(29), entry: 3690.6, riskUsd: 5.62, status: "closed", closedAt: t(28.1), result: "tp1", r: 0.6, pnlUsd: 3.02, mae: 2.4, mfe: 9.1, minutes: 55, context: { session: "London-New York overlap", ist_block: "18:00-21:00", trend: "down", with_trend: true }, tags: [], wentWell: "Reached the first target; moving the stop to entry kept +$3.02.", wentWrong: "It stalled 0.6 points short of the second target.", learned: "Worked as the rules expect." },
   ];
   return {
     start: PAPER_START,
