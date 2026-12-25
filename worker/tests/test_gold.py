@@ -21,6 +21,16 @@ def test_gold_hours():
     assert gold.gold_open(at("2026-12-20 23:30"))  # Sunday 18:30 New York
 
 
+def test_gold_is_closed_on_holidays():
+    assert gold.gold_open(at("2026-12-24 18:30"))  # 13:30 New York on Christmas Eve
+    assert not gold.gold_open(at("2026-12-24 23:46"))
+    assert not gold.gold_open(at("2026-12-25 15:00"))
+    assert gold.gold_open(at("2025-12-26 00:00"))  # Christmas Day on a Thursday: reopens 18:00 New York
+    assert not gold.gold_open(at("2027-01-01 15:00"))
+    assert [gold.good_friday(y).isoformat() for y in (2024, 2025, 2026, 2027)] == ["2024-03-29", "2025-04-18", "2026-04-03", "2027-03-26"]
+    assert not gold.gold_open(at("2027-03-26 15:00"))
+
+
 def test_due_waits_for_the_close_to_settle():
     assert not gold.due(at("2026-12-16 15:05:10"), at("2026-12-16 15:00:25"), 5)  # 15:05 close not settled yet
     assert gold.due(at("2026-12-16 15:05:30"), at("2026-12-16 15:00:25"), 5)

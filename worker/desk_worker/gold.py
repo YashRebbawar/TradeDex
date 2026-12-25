@@ -102,9 +102,34 @@ class GoldApiError(Exception):
 
 # Market hours -----------------------------------------------------------------------------------
 
+def good_friday(year: int) -> date:
+    """Two days before Easter Sunday (Gregorian computus)."""
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = b // 4, b % 4
+    g = (8 * b + 13) // 25
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    m = (32 + 2 * e + 2 * i - h - k) % 7
+    n = (a + 11 * h + 22 * m) // 451
+    month, day = divmod(h + m - 7 * n + 114, 31)
+    return date(year, month, day + 1) - timedelta(days=2)
+
+
+def gold_holiday(ny: datetime) -> bool:
+    """Brokers shut gold for Christmas (from early afternoon on the 24th), New Year and Good Friday. The price
+    feed can keep sending near-flat candles through them, which look like signals that nobody can trade."""
+    md, t = (ny.month, ny.day), ny.time()
+    return ((md == (12, 24) and t >= time(13, 45)) or (md == (12, 25) and t < time(18, 0))
+            or (md == (12, 31) and t >= time(17, 0)) or (md == (1, 1) and t < time(18, 0))
+            or ny.date() == good_friday(ny.year))
+
+
 def gold_open(now: datetime) -> bool:
-    """Spot gold trades Sunday 18:00 to Friday 17:00 New York time, with a daily break from 17:00 to 18:00."""
+    """Spot gold trades Sunday 18:00 to Friday 17:00 New York time, with a daily break from 17:00 to 18:00
+    and the holidays above."""
     ny = now.astimezone(NY)
+    if gold_holiday(ny):
+        return False
     wd, t = ny.weekday(), ny.time()
     if wd == 5:
         return False
