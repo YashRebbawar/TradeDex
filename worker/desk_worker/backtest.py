@@ -19,12 +19,12 @@ import argparse
 import json
 import os
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 import requests
 
-from . import gold
+from . import gold, paper
 from .gold import Candle
 
 COSTS = (0.0, 0.5, 1.0, 1.5, 3.0)  # points per trade: spread plus slippage
@@ -35,6 +35,7 @@ class Trade:
     signal: dict
     result: str
     r: float
+    context: dict = field(default_factory=dict)  # session, IST block, trend: as a paper trade records them
 
     def net(self, cost: float) -> float:
         return self.r - cost / self.signal["risk"]
@@ -72,12 +73,13 @@ def replay_frame(f: gold.Frame, sig: list[Candle], filt: list[Candle], settle: l
             k += 1
         if awake and not awake(t):
             continue
-        s = gold.read(t, sig[max(0, i - n + 1):i + 1], filt[max(0, j - 41):j], None, f).signal
+        reading = gold.read(t, sig[max(0, i - n + 1):i + 1], filt[max(0, j - 41):j], None, f)
+        s = reading.signal
         if not s:
             continue
         o = gold.outcome(s, settle[k:], end, sstep)
         if o:
-            trades.append(Trade(s, o[0], o[2]))
+            trades.append(Trade(s, o[0], o[2], paper.context(s, reading, t)))
     return trades
 
 

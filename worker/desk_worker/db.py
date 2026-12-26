@@ -456,6 +456,30 @@ class DeskDB:
             """insert into gold_state (user_id, backtest) values (%s, %s)
                on conflict (user_id) do update set backtest = excluded.backtest""", (self.user_id, Jsonb(data)))
 
+    REPLAY = ("at", "timeframe", "side", "setup", "session", "ist_block", "with_trend", "confidence", "awake", "result", "r", "risk", "pnl_usd")
+
+    def gold_replay(self) -> dict | None:
+        row = self.conn.execute("select replay from gold_state where user_id = %s", (self.user_id,)).fetchone()
+        return row["replay"] if row else None
+
+    def save_gold_replay(self, trades: list[dict], state: dict) -> None:
+        """Replaces the last replay's trades."""
+        self.conn.execute("delete from gold_replay_trades where user_id = %s", (self.user_id,))
+        with self.conn.cursor() as cur:
+            cur.executemany(f"insert into gold_replay_trades (user_id, {', '.join(self.REPLAY)}) values (%s{', %s' * len(self.REPLAY)}) "
+                            "on conflict do nothing", [(self.user_id, *(t[k] for k in self.REPLAY)) for t in trades])
+        self.conn.execute("""insert into gold_state (user_id, replay) values (%s, %s)
+                             on conflict (user_id) do update set replay = excluded.replay""", (self.user_id, Jsonb(state)))
+
+    def fail_gold_replay(self, at: datetime, error: str) -> None:
+        """Keeps the last good replay, with the reason that this one failed."""
+        self.conn.execute("""insert into gold_state (user_id, replay) values (%(u)s, %(e)s)
+                             on conflict (user_id) do update set replay = coalesce(gold_state.replay, '{}'::jsonb) || excluded.replay""",
+                          {"u": self.user_id, "e": Jsonb({"error": error, "tried_at": at.isoformat()})})
+
+    def add_gold_credits(self, day: date, n: int) -> None:
+        self.conn.execute("update gold_state set credits_used = credits_used + %s where user_id = %s and credits_day = %s", (n, self.user_id, day))
+
     def save_gold_signal(self, s: dict) -> str | None:
         """Each setup once per candle. Returns the new id, or None when it was already saved."""
         row = self.conn.execute(

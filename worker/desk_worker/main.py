@@ -42,6 +42,7 @@ from . import gold as goldmod
 from . import news as newsmod
 from . import mt5 as mt5mod
 from . import paper as papermod
+from . import replay as replaymod
 from . import report
 from . import scanner
 from . import watchdog
@@ -648,6 +649,7 @@ def main() -> int:
     sec: dict = {}
     gold = GoldJob(env["TWELVE_DATA_API_KEY"]) if env.get("TWELVE_DATA_API_KEY") else None
     btc = btcmod.Job()
+    replay = replaymod.Job()
     calendar_at: datetime | None = None
     bridge = None  # the MT5 demo account, once its login is saved and the mt5 service has made its token
     calendars = CalendarJob(env.get("FMP_API_KEY") or None)
@@ -774,6 +776,12 @@ def main() -> int:
                     except Exception:
                         db.rollback()
                         log.exception("%s failed", job)
+            if not args.once and gold:
+                try:
+                    replay.check(db, now)
+                except Exception:
+                    db.rollback()
+                    log.exception("gold replay failed to start")
             if args.once:
                 return 0
             # End the read transaction before sleeping: an open one blocks schema changes in Supabase.
