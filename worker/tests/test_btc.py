@@ -130,3 +130,12 @@ def test_an_old_bridge_that_answers_with_gold_is_refused():
         def call(self, op, **a): return {"name": "XAUUSDm", "bid": 3636.8, "ask": 3637.0}
     with pytest.raises(mt5.BridgeError):
         btc.run(FakeDB(), btc.Job(), Old(), datetime(2026, 12, 25, 12, 0, 20, tzinfo=timezone.utc))
+
+
+def test_a_four_hour_candle_is_due_every_four_hours_only():
+    at = lambda h: datetime(2026, 12, 26, h, 0, 30, tzinfo=timezone.utc)  # noqa: E731
+    assert [h for h in range(24) if "4h" in btc.Job().due(at(h))] == [0, 4, 8, 12, 16, 20]
+    assert all({"5min", "15min", "1h"} <= set(btc.Job().due(at(h))) for h in range(24))
+    db = FakeDB()
+    btc.run(db, btc.Job(), FakeBridge(at(5)), at(5))
+    assert db.state[1] is None  # no "4-hour candle not published" at 05:00

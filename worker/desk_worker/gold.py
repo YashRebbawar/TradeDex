@@ -187,8 +187,10 @@ def pace(credits: Credits, now: datetime, open_hours_left: float | None = None) 
 
 
 def floor_to(now: datetime, minutes: int) -> datetime:
+    """The last close of a candle this size, up to a day long; candles are counted from midnight UTC."""
     now = now.astimezone(timezone.utc)
-    return now.replace(minute=now.minute - now.minute % minutes, second=0, microsecond=0)
+    past = (now.hour * 60 + now.minute) % minutes
+    return now.replace(second=0, microsecond=0) - timedelta(minutes=past)
 
 
 def due(now: datetime, last: datetime | None, minutes: int) -> bool:
